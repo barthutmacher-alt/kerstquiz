@@ -65,6 +65,8 @@ function build() {
   ui.wa = el('input', { id: 'wa', type: 'url', placeholder: 'https://chat.whatsapp.com/…' });
   ui.wbw = el('input', { id: 'wbw', type: 'url', placeholder: 'https://www.wiebetaaltwat.nl/…' });
   ui.max = el('input', { id: 'max', type: 'number', min: 1, max: 200 });
+  ui.minutes = el('input', { id: 'minutes', type: 'number', min: 1, max: 1440 });
+  ui.house = el('input', { id: 'house', type: 'url', placeholder: 'https://www.airbnb.nl/rooms/…' });
   ui.signups = el('div', { class: 'list' });
   ui.signupSum = el('summary');
   ui.players = el('div', { class: 'list' });
@@ -97,9 +99,10 @@ function build() {
     el('details', {}, el('summary', { text: 'Links en aantal plekken' }),
       el('form', { style: 'display:grid;gap:12px', onsubmit: saveSettings },
         fld('pay', 'Betaallink', ui.pay), fld('wa', 'WhatsApp-groep', ui.wa), fld('wbw', 'WieBetaaltWat', ui.wbw),
-        fld('max', 'Aantal plekken', ui.max),
+        fld('house', 'Het huis (Airbnb)', ui.house),
+        fld('max', 'Aantal plekken', ui.max), fld('minutes', 'Minuten om te betalen', ui.minutes),
         el('button', { class: 'btn', type: 'submit', text: 'Opslaan' }),
-        el('p', { class: 'muted', text: 'Wie een plek heeft, ziet de betaallink. Na het betalen tikt iemand zelf op "Ik heb betaald!" en ziet dan meteen de WhatsApp-groep en WieBetaaltWat. Bij Inschrijvingen zie je wie dat deed ("zelf gemeld") en kun je iemand ook zelf op betaald of niet betaald zetten. Lege links tonen "link volgt".' }))),
+        el('p', { class: 'muted', text: 'Wie een plek in de rij heeft, ziet de betaallink en een aftelklok. Wie niet op tijd op "Ik heb betaald!" tikt, sluit achteraan aan als er iemand op de wachtlijst staat. Na betalen verschijnen de WhatsApp-groep, WieBetaaltWat en het huis. Bij Inschrijvingen zie je wie zelf "betaald" meldde en kun je iemand ook zelf op betaald of niet betaald zetten. Lege links tonen "link volgt".' }))),
     el('details', {}, ui.guessSum, ui.guesses),
     el('details', {}, ui.playerSum, ui.players),
     el('details', {}, el('summary', { text: 'Naar een andere stap' }),
@@ -235,7 +238,7 @@ function update() {
   const max = Number(s.settings.max_spots || 29);
   if (s.kind === 'signup' || s.kind === 'announce') {
     const sp = s.spots || { paid: paidN, pending: 0, waiting: 0 };
-    st.push(stat(`${sp.paid}/${max}`, 'betaald'), stat(sp.pending, 'bezig met betalen'), stat(taken, 'aanmeldingen'));
+    st.push(stat(`${sp.paid}/${max}`, 'Ich bin dabei!'), stat(sp.pending, 'Bier halen'), stat(sp.queued ?? 0, 'In de rij'));
     if (sp.waiting) st.push(stat(sp.waiting, 'wachtlijst'));
   }
   ui.stats.replaceChildren(...st);
@@ -247,20 +250,27 @@ function update() {
   if (!settingsFilled) {
     ui.pay.value = s.settings.pay_url || ''; ui.wa.value = s.settings.whatsapp_url || '';
     ui.wbw.value = s.settings.wbw_url || ''; ui.max.value = max;
+    ui.minutes.value = s.settings.pay_minutes || 3; ui.house.value = s.settings.house_url || '';
     ui.jump.replaceChildren(...s.all_steps.map((x) => el('option', { value: x.idx, text: `${x.idx + 1}. ${stepName(x)}` })));
     settingsFilled = true;
   }
   if (document.activeElement !== ui.jump) ui.jump.value = String(s.step);
 
-  const listsKey = JSON.stringify([s.signup_list, s.guess_list, s.player_list.map((p) => [p.id, p.removed, p.score])]);
+  // de aftelklok telt niet mee, anders bouwt de lijst elke seconde opnieuw op (en vergeet hij een half bevestigde knop)
+  const listsKey = JSON.stringify([s.signup_list.map((x) => ({ ...x, pay_left: x.pay_left == null })), s.guess_list,
+    s.player_list.map((p) => [p.id, p.removed, p.score])]);
+  const clock = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  const state = (x) => x.removed ? 'verwijderd' : x.is_host ? (x.paid ? 'organisator, Ich bin dabei!' : 'organisator, komt zo binnen')
+    : x.paid ? (x.paid_self ? 'Ich bin dabei! (zelf gemeld)' : 'Ich bin dabei!')
+    : x.pos == null ? 'komt zo binnen'
+    : x.pos > max ? (x.moved ? 'wachtlijst (tijd was om)' : 'wachtlijst')
+    : `${x.pay_started ? 'Bier halen (op de betaallink getikt)' : 'In de rij'}${x.pay_left != null ? `, nog ${clock(x.pay_left)}` : ''}`;
   if (listsKey !== lastLists) {
     lastLists = listsKey;
     ui.signupSum.textContent = `Inschrijvingen (${taken}${taken > max ? `, waarvan ${taken - max} wachtlijst` : ''}, ${paidN} betaald)`;
-    const state = (x) => x.removed ? 'verwijderd' : x.is_host ? 'organisator' : x.paid ? (x.paid_self ? 'betaald (zelf gemeld)' : 'betaald')
-      : x.pos > max ? 'wachtlijst' : x.pay_started ? 'bezig met betalen' : 'aangemeld, nog niet op de betaallink getikt';
     ui.signups.replaceChildren(...(s.signup_list.length ? s.signup_list.map((x) => el('div', { class: `item su${x.removed ? ' off' : ''}${x.pos > max ? ' wait' : ''}${x.pay_started && !x.paid ? ' busy' : ''}` },
       el('span', { class: 'pos', text: x.removed ? '–' : x.pos > max ? `w${x.pos - max}` : x.pos }),
-      el('span', { class: 'grow' }, x.full_name, el('small', { text: state(x) })),
+      el('span', { class: 'grow' }, x.full_name, el('small', { 'data-sid': x.id, text: state(x) })),
       x.removed ? null : x.paid
         ? confirmBtn('Betaald ✓', 'Zet op niet betaald?', () => setPaid(x), 'paid')
         : el('button', { type: 'button', onclick: () => setPaid(x), text: 'Markeer betaald' }),
@@ -279,6 +289,10 @@ function update() {
       el('span', { class: 'grow', text: p.name }), el('span', { class: 'muted', text: fmt(p.score) }),
       el('button', { type: 'button', onclick: () => setPlayer(p), text: p.removed ? 'Zet terug' : 'Verwijder' }))));
   }
+  for (const x of s.signup_list) {
+    const n = ui.signups.querySelector(`[data-sid="${x.id}"]`);
+    if (n) n.textContent = state(x);
+  }
 }
 
 /* ---------- acties ---------- */
@@ -293,7 +307,8 @@ async function setPlayer(p) {
 }
 async function saveSettings(e) {
   e.preventDefault();
-  await act(() => rpc('host_set_settings', { p_pin: pin, p_pay: ui.pay.value, p_whatsapp: ui.wa.value, p_wbw: ui.wbw.value, p_max: Number(ui.max.value) }), 'Opgeslagen');
+  await act(() => rpc('host_set_settings', { p_pin: pin, p_pay: ui.pay.value, p_whatsapp: ui.wa.value, p_wbw: ui.wbw.value,
+    p_max: Number(ui.max.value), p_minutes: Number(ui.minutes.value) || 3, p_house: ui.house.value }), 'Opgeslagen');
 }
 async function jump() {
   const to = Number(ui.jump.value);

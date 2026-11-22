@@ -649,3 +649,80 @@ body.preview .conn-bar { pointer-events: none; }
 .signup-sc .queue { font-size: 1.15vw; }
 .signup-sc .chips { max-height: 5vw; margin-top: .2vw; }
 .signup-sc .terms-small { font-size: .9vw; max-width: none; }
+
+/* ===== Inschrijving, versie 22 nov: drie statussen, betaalklok, namen in beeld ===== */
+/* In de rij = ijsblauw, Bier halen = goud, Ich bin dabei! = groen */
+.seatbar i.q { background: var(--ice); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { margin-right: 0; }
+.legend i.q { background: var(--ice); }
+.legend i.on { background: var(--gold); }
+
+/* Groot scherm zonder kopregel */
+.screen #app.bare { grid-template-rows: 1fr; padding-top: 0; }
+.screen #app.bare .sc-main { padding: 3.6vw 3vw 1.6vw; }
+.enroll { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 54vw; gap: 2.6vw; align-items: center; }
+.enroll .left { display: grid; gap: .9vw; align-content: center; min-width: 0; }
+.enroll .head { display: grid; grid-template-columns: 7.4vw 1fr; gap: 1.4vw; align-items: center; }
+.enroll .head .qr { width: 7.4vw; }
+.enroll h2 { font-size: 3.7vw; line-height: .95; white-space: nowrap; }
+.enroll .sub { font-size: 1.3vw; font-weight: 500; margin: .3vw 0 0; }
+.enroll .short { font-size: 1.12vw; line-height: 1.35; margin: .4vw 0 0; color: var(--gold); font-weight: 700; }
+.enroll .short .nw { white-space: nowrap; }
+.enroll .leftrow { display: flex; align-items: baseline; gap: 1.2vw; margin-top: .4vw; }
+.enroll .big-num { font-size: 6.4vw; line-height: .85; color: var(--gold); }
+.enroll .big-num.full { color: var(--red); }
+.enroll .lbl { font-size: 1.5vw; font-weight: 500; }
+.enroll .seatbar { height: 1.5vw; gap: .25vw; margin: 0; }
+.enroll .seatbar i { border-radius: .25vw; transition: background .5s ease; }
+.enroll .legend { font-size: 1.05vw; gap: .3vw 1.2vw; margin: 0; }
+.enroll .legend i { width: 1.1vw; height: .75vw; }
+.enroll .legend .wl { margin-left: auto; color: var(--snow); font-weight: 700; }
+.enroll .who h3 { font-family: var(--body); font-size: 1.05vw; font-weight: 500; color: var(--ice); margin: .2vw 0 .5vw; }
+.enroll .names { display: flex; flex-wrap: wrap; gap: .45vw; }
+.chip { display: inline-block; padding: .28em .8em; border-radius: 99px; font-weight: 700; line-height: 1.2; white-space: nowrap;
+  background: transparent; color: var(--snow); box-shadow: inset 0 0 0 2px var(--ice); }
+.chip.p { background: var(--gold); color: var(--night); box-shadow: none; }
+.chip.d { background: var(--green); color: var(--night); box-shadow: none; }
+.enroll .chip { font-size: 1.02vw; box-shadow: inset 0 0 0 .12vw var(--ice); }
+.enroll .chip.p, .enroll .chip.d { box-shadow: none; }
+.chip.pop { animation: pop .45s cubic-bezier(.2,1.6,.4,1); }
+.enroll .terms-small { font-size: .85vw; line-height: 1.4; color: var(--ice); margin: .3vw 0 0; }
+.enroll .slidecol { min-width: 0; }
+.enroll .slides figcaption { font-size: 1.05vw; }
+.sound-btn.waiting { opacity: 1; color: var(--gold); }
+
+/* Telefoon: wie gaan er mee */
+.spots .who { margin-top: 14px; }
+.spots .who h3 { font-family: var(--body); font-size: 15px; font-weight: 500; color: var(--ice); margin: 0 0 8px; }
+.who-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.who-list .chip { font-size: 14px; }
+
+/* Telefoon: betaalklok */
+.paytimer { background: var(--night-2); border-radius: var(--r-md); padding: 14px 16px; box-shadow: inset 0 0 0 2px var(--gold); }
+.paytimer .pay-clock { margin: 0; display: flex; align-items: baseline; gap: 8px; }
+.paytimer .pay-clock b { font-family: var(--display); font-weight: 900; font-size: 46px; line-height: 1; color: var(--gold); font-variant-numeric: tabular-nums; }
+.paytimer .pay-lbl { font-size: 17px; font-weight: 500; }
+.paytimer .track { height: 8px; border-radius: 4px; background: var(--night-3); overflow: hidden; margin: 10px 0 8px; }
+.paytimer .fill { display: block; height: 100%; width: 100%; background: var(--gold); transition: width 1s linear; }
+.paytimer .small { font-size: 14px; color: var(--ice); margin: 0; }
+.paytimer.urgent { box-shadow: inset 0 0 0 2px var(--red); }
+.paytimer.urgent .pay-clock b { color: var(--red); }
+.paytimer.urgent .fill { background: var(--red); }
+.note.warn { box-shadow: inset 0 0 0 2px var(--red); }
+.pass .pass-status::before { background: #4AA8D8; }
+.pass.paying .pass-status::before { background: var(--gold); }
+.pass.paid .pass-status::before { background: var(--green); }
+.links .btn.house { flex-direction: row; }
+@media (prefers-reduced-motion: reduce) { .chip.pop { animation: none; } .paytimer .fill { transition: none; } }
+.enroll { align-items: start; }
+.enroll .left { align-content: start; padding-top: .4vw; }
+.enroll .slidecol { align-self: center; }
+.enroll .lbl-note { margin: -.3vw 0 0; font-size: 1.1vw; font-weight: 700; color: var(--gold); }
+/* Inschrijfdia: uitleg/voorwaarden zo laag mogelijk; geluidsknop dan rechtsonder */
+.enroll { align-items: stretch; }
+.enroll .left { display: flex; flex-direction: column; gap: .9vw; padding-top: .4vw; min-height: 0; }
+.enroll .left > * { flex: none; }
+.enroll .terms-small { margin-top: auto; padding-top: 1vw; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+.enroll .slidecol { align-self: center; }
+body.kind-signup .sound-btn { left: auto; right: 1.2vw; }

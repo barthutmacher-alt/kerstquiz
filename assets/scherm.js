@@ -11,8 +11,21 @@ const joinShort = joinUrl.replace(/^https?:\/\//, '').replace(/\/$/, '');
 let S = null, viewKey = '', raf = 0, timers = [], lastTickSec = null, stopConfetti = null;
 
 mountDecor();
-const soundBtn = el('button', { class: 'sound-btn', type: 'button', onclick: () => { sound.toggle(); soundBtn.textContent = sound.on ? 'Geluid uit' : 'Geluid aan'; }, text: 'Geluid aan' });
-if (!new URLSearchParams(location.search).has('preview')) document.body.append(soundBtn);
+// Geluid staat standaard aan; de browser laat het pas klinken na één klik of toets ergens op de pagina.
+const soundBtn = el('button', { class: 'sound-btn', type: 'button', onclick: () => {
+  if (sound.on && !sound.live) return setTimeout(soundLabel, 300);   // deze klik zet het geluid vrij
+  sound.toggle();
+  soundLabel();
+} });
+function soundLabel() {
+  soundBtn.textContent = !sound.on ? 'Geluid aan' : sound.live ? 'Geluid uit' : 'Klik ergens om het geluid te starten';
+  soundBtn.classList.toggle('waiting', sound.on && !sound.live);
+}
+sound.onUnlock(soundLabel);
+setTimeout(soundLabel, 500);
+if (new URLSearchParams(location.search).has('preview')) sound.disable();
+else document.body.append(soundBtn);
+soundLabel();
 
 stateLoop({
   fetch: () => rpc('get_state', { p_token: null, p_screen: true }),
@@ -36,15 +49,16 @@ const qrSvg = (url) => {
 const joinMini = (cls = 'join-mini') => el('div', { class: cls },
   el('p', {}, el('b', { text: 'Later binnen?' }), 'Scan en doe mee'), qrSvg(joinUrl));
 
-function frame(main, { qr = true } = {}) {
+function frame(main, { qr = true, top = true } = {}) {
   const s = S;
   const meta = el('div', { class: 'meta' },
     s.q && !s.q.practice && (s.kind === 'question' || s.kind === 'answer') ? el('span', {}, 'Vraag ', el('b', { text: s.q.num }), ` van ${s.q.total}`) : null,
     s.conn && s.conn.open ? el('span', {}, el('b', { 'data-bind': 'guesses', text: s.conn.guesses }), ' gokken op de connectie') : null,
     el('span', {}, el('b', { 'data-bind': 'players', text: s.players }), ' spelers'));
-  app.replaceChildren(
-    el('header', { class: 'sc-top' }, el('span', { class: 'brand', text: 'Kerstquiz' }), stripes(), meta, qr ? joinMini() : null),
-    el('main', { class: 'sc-main' }, main));
+  app.classList.toggle('bare', !top);
+  app.replaceChildren(...[
+    top ? el('header', { class: 'sc-top' }, el('span', { class: 'brand', text: 'Kerstquiz' }), stripes(), meta, qr ? joinMini() : null) : null,
+    el('main', { class: 'sc-main' }, main)].filter(Boolean));
 }
 
 function later(ms, fn) { timers.push(setTimeout(fn, Math.max(0, ms))); }
@@ -57,6 +71,7 @@ function render() {
     cancelAnimationFrame(raf);
     if (stopConfetti) { stopConfetti(); stopConfetti = null; }
     document.querySelector('.searchlights')?.remove();
+    document.body.classList.toggle('kind-signup', S.kind === 'signup');
     snowCanvas.density = S.kind === 'announce' || S.kind === 'signup' ? 220 : S.kind === 'podium' ? 120 : 70;
     draw();
   } else update();
@@ -139,7 +154,7 @@ function videoEl(q, phase, s) {
   const poster = q.video.replace(/=m\d+$/, '=w1600-h1200');
   const at = Number(q.video_at || 0);
   const v = el('video', { playsinline: true, preload: 'auto', poster });
-  v.muted = !sound.on;
+  v.muted = !sound.live;
   v.addEventListener('error', () => v.replaceWith(el('img', { src: poster, alt: '' })), { once: true });
   const play = () => v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
   v.addEventListener('loadedmetadata', () => {
@@ -354,26 +369,29 @@ function drawAnnounce(s) {
 }
 
 /* ---------- inschrijving ---------- */
+const STATUS = { q: 'In de rij', p: 'Bier halen', d: 'Ich bin dabei!' };
 function drawSignup(s) {
   const a = s.announce;
-  frame(el('div', { class: 'signup-sc' },
+  frame(el('div', { class: 'enroll' },
     el('div', { class: 'left' },
       el('div', { class: 'head' },
-        el('div', { class: 'qcol' }, qrSvg(joinUrl), el('p', { class: 'scan', text: 'Scan voor inschrijving!' })),
+        qrSvg(joinUrl),
         el('div', {},
           el('h2', { text: `${a.kicker} ${a.year}` }),
-          el('p', { class: 'sub', text: a.dates }))),
-      shortLine(a),
+          el('p', { class: 'sub', text: a.dates }),
+          shortLine(a))),
       el('div', { class: 'leftrow' },
         el('span', { class: 'big-num', 'data-bind': 'left', text: '' }),
-        el('span', { class: 'sub', 'data-bind': 'leftlbl', text: '' })),
-      el('p', { class: 'queue', 'data-bind': 'queue', hidden: true, text: 'De rij is vol: nieuwe aanmeldingen komen op de wachtlijst.' }),
+        el('span', { class: 'lbl', 'data-bind': 'leftlbl', text: '' })),
+      el('p', { class: 'lbl-note', 'data-bind': 'fullnote', hidden: true, text: 'Nieuwe aanmeldingen komen op de wachtlijst.' }),
       el('div', { class: 'seatbar', style: `--max:${s.spots.max}` }, Array.from({ length: s.spots.max }, () => el('i'))),
-      el('p', { class: 'legend' }, el('i', { class: 'paid' }), 'betaald', el('i', { class: 'on' }), 'bezig met betalen',
-        el('span', { class: 'wl', 'data-bind': 'wl' })),
-      el('div', { class: 'chips' }),
+      el('p', { class: 'legend' },
+        el('span', {}, el('i', { class: 'q' }), STATUS.q), el('span', {}, el('i', { class: 'on' }), STATUS.p),
+        el('span', {}, el('i', { class: 'paid' }), STATUS.d), el('span', { class: 'wl', 'data-bind': 'wl' })),
+      el('div', { class: 'who' }, el('h3', { text: 'Wie gaan er mee?' }), el('div', { class: 'names' })),
       a.terms ? el('p', { class: 'terms-small', text: a.terms }) : null),
-    el('div', { class: 'slidecol' }, slideshow())), { qr: false });
+    el('div', { class: 'slidecol' }, slideshow())), { qr: false, top: false });
+  seen.clear();
   updateSignup();
 }
 
@@ -417,6 +435,7 @@ function slideshow() {
   return box;
 }
 
+const seen = new Map();   // laatst getoonde status per naam, om een wissel even te laten oppoppen
 function updateSignup() {
   const s = S;
   const sp = s.spots;
@@ -426,24 +445,29 @@ function updateSignup() {
   const done = sp.paid >= sp.max;
   big.textContent = done ? 'Vol!' : left;
   big.classList.toggle('full', done);
-  const queueFull = !done && sp.signed >= sp.max;   // nieuwe aanmeldingen gaan naar de wachtlijst
-  app.querySelector('[data-bind="leftlbl"]').textContent = done ? 'Alle plekken zijn definitief.'
-    : left === 0 ? `Nog ${sp.pending} bezig met betalen.`
-    : queueFull ? (left === 1 ? 'plek nog niet betaald' : 'plekken nog niet betaald')
+  app.querySelector('[data-bind="leftlbl"]').textContent = done ? `Alle ${sp.max} zijn dabei!`
     : left === 1 ? 'plek over' : 'plekken over';
-  const q = app.querySelector('[data-bind="queue"]');
-  if (q) q.hidden = !queueFull;
+  app.querySelector('[data-bind="fullnote"]').hidden = done || left > 0;
+  const pay = sp.paid + sp.pending;
   app.querySelectorAll('.seatbar i').forEach((n, i) => {
     n.classList.toggle('paid', i < sp.paid);
-    n.classList.toggle('on', i >= sp.paid && i < sp.taken);
+    n.classList.toggle('on', i >= sp.paid && i < pay);
+    n.classList.toggle('q', i >= pay && i < sp.taken);
   });
-  // Namen van wie betaald heeft (groen) of aan het betalen is; nieuwste vooraan
-  const box = app.querySelector('.chips');
-  const list = (s.signups || []).slice().reverse().slice(0, 40);
-  const key = list.map((x) => `${x.n}${x.paid ? '+' : ''}`).join('|');
+  // Iedereen in de rij met naam, in volgorde van binnenkomst. Een nieuwe naam of statuswissel popt even op.
+  const box = app.querySelector('.names');
+  const list = s.signups || [];
+  const key = list.map((x) => x.n + x.s).join('|');
   if (box && box.dataset.k !== key) {
     box.dataset.k = key;
-    box.replaceChildren(...list.map((x) => el('span', { class: x.paid ? 'paid' : 'busy', text: x.n })));
+    const count = {};
+    box.replaceChildren(...list.map((x) => {
+      const id = `${x.n}#${(count[x.n] = (count[x.n] || 0) + 1)}`;
+      const changed = seen.get(id) !== x.s;
+      seen.set(id, x.s);
+      return el('span', { class: `chip ${x.s}${changed ? ' pop' : ''}`, text: x.n });
+    }));
+    box.closest('.who').hidden = !list.length;
   }
-  app.querySelector('[data-bind="wl"]').textContent = sp.waiting ? `${sp.waiting} op de wachtlijst` : '';
+  app.querySelector('[data-bind="wl"]').textContent = sp.waiting ? `+ ${sp.waiting} op de wachtlijst` : '';
 }

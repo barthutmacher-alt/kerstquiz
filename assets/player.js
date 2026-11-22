@@ -74,7 +74,7 @@ const playersText = (n) => (n === 1 ? '1 collega doet mee' : `${n} collega's doe
 const playersLine = (s) => el('p', { class: 'muted', 'data-bind': 'players', text: playersText(s.players) });
 
 function keyFor(s) {
-  if (!token) return `join:${s?.kind === 'signup' ? `signup:${s.spots.signed >= s.spots.max ? 'full' : 'open'}` : 'quiz'}`;
+  if (!token) return `join:${s?.kind === 'signup' ? `signup:${s.spots.taken >= s.spots.max ? 'full' : 'open'}` : 'quiz'}`;
   if (!s.me) return 'gone';
   const k = s.kind;
   if (k === 'question') {
@@ -83,7 +83,7 @@ function keyFor(s) {
   }
   if (k === 'signup') {
     const su = s.me.signup;
-    return `s:${su ? su.status + su.pos + (su.paid ? 'p' : '') + (su.paid_self ? 'z' : '') + (su.pay_started ? 'b' : '') : 'no'}:${s.spots.signed >= s.spots.max ? 'full' : 'open'}:${JSON.stringify(s.me.links || null)}:${payNote ? 'n' : ''}`;
+    return `s:${su ? su.status + su.pos + (su.paid ? 'p' : '') + (su.paid_self ? 'z' : '') + (su.pay_started ? 'b' : '') + (su.notice || '') + (su.pay_left == null ? '' : 't') : 'no'}:${s.spots.taken >= s.spots.max ? 'full' : 'open'}:${JSON.stringify(s.me.links || null)}:${payNote ? 'n' : ''}`;
   }
   if (k === 'connection_reveal') return `cr:${s.step}:${JSON.stringify(s.me.conn || null)}`;
   return `${k}:${s.step}`;
@@ -118,7 +118,9 @@ function update() {
     app.querySelectorAll('[data-bind="leftlbl"]').forEach((n) => (n.textContent = t.lead));
     app.querySelectorAll('[data-bind="queue"]').forEach((n) => { n.textContent = t.note; n.hidden = !t.note; });
     paintSeats(app.querySelector('.seatbar'), S.spots);
+    app.querySelectorAll('[data-bind="who"]').forEach((n) => fillWho(n, S.signups));
   }
+  tickPayTimer();
 }
 
 function draw() {
@@ -448,35 +450,76 @@ function drawAnnounce(s) {
   screen(s, posterBits(s.announce), el('p', { class: 'ph-lead', text: 'De inschrijving gaat zo open. Houd je telefoon bij de hand.' }));
 }
 
-// De teller telt af zodra iemand op de betaallink tikt. Staan er al genoeg mensen in de rij,
-// dan zegt hij erbij dat nieuwe aanmeldingen op de wachtlijst komen (anders lijkt het alsof er nog plek is).
+// Drie statussen in de rij. Elke plek in de rij telt als bezet; wie niet op tijd betaalt, sluit achteraan aan.
+const STATUS = { q: 'In de rij', p: 'Bier halen', d: 'Ich bin dabei!' };
 function spotsText(s) {
   const sp = s.spots, left = Math.max(0, sp.max - sp.taken);
   const su = s.me?.signup;
   if (sp.paid >= sp.max) return { num: 'Vol!', full: true, lead: `alle ${sp.max} plekken zijn betaald`, note: '' };
-  const queueFull = sp.signed >= sp.max && !(su && su.status === 'in');
-  if (queueFull) return { num: left, full: false, lead: `van de ${sp.max} plekken nog ${left ? 'niet betaald' : 'vrij'}`,
-    note: 'De rij is vol. Betaalt iemand niet of valt iemand af, dan schuift de wachtlijst op volgorde door.' };
-  return { num: left, full: false, lead: `van de ${sp.max} plekken nog vrij`, note: '' };
+  const note = left === 0 && !(su && su.status === 'in')
+    ? 'Alle plekken zijn bezet. Wie niet op tijd betaalt, sluit achteraan aan; dan schuift de wachtlijst op volgorde door.' : '';
+  return { num: left, full: false, lead: `van de ${sp.max} plekken nog vrij`, note };
+}
+const legend = () => el('p', { class: 'legend' },
+  el('span', {}, el('i', { class: 'q' }), STATUS.q), el('span', {}, el('i', { class: 'on' }), STATUS.p), el('span', {}, el('i', { class: 'paid' }), STATUS.d));
+function fillWho(box, list) {
+  if (!box) return;
+  const items = list || [];
+  box.replaceChildren(...items.map((x) => el('span', { class: `chip ${x.s}`, title: STATUS[x.s], text: x.n })));
+  box.closest('.who')?.toggleAttribute('hidden', !items.length);
 }
 function spotsBox(s) {
   const t = spotsText(s);
   const bar = el('div', { class: 'seatbar', style: `--max:${s.spots.max}` }, Array.from({ length: s.spots.max }, () => el('i')));
   paintSeats(bar, s.spots);
-  return el('section', { class: 'spots' },
+  const who = el('div', { class: 'who-list', 'data-bind': 'who' });
+  const box = el('section', { class: 'spots' },
     el('div', { class: 'row' }, el('span', { class: `big-num${t.full ? ' full' : ''}`, 'data-bind': 'left', text: t.num }),
       el('span', { class: 'ph-lead', 'data-bind': 'leftlbl', text: t.lead })),
-    bar,
-    el('p', { class: 'legend' }, el('i', { class: 'paid' }), 'betaald ', el('i', { class: 'on' }), 'bezig met betalen'),
-    el('p', { class: 'queue-note', 'data-bind': 'queue', hidden: !t.note, text: t.note }));
+    bar, legend(),
+    el('p', { class: 'queue-note', 'data-bind': 'queue', hidden: !t.note, text: t.note }),
+    el('div', { class: 'who' }, el('h3', { text: 'Wie gaan er mee?' }), who));
+  fillWho(who, s.signups);
+  return box;
 }
-// Groen = betaald, goud = bezig met betalen, leeg = nog vrij
+// Groen = Ich bin dabei!, goud = Bier halen, ijsblauw = In de rij, donker = nog vrij
 function paintSeats(bar, sp) {
   if (!bar) return;
+  const pay = sp.paid + sp.pending;
   bar.querySelectorAll('i').forEach((n, i) => {
     n.classList.toggle('paid', i < sp.paid);
-    n.classList.toggle('on', i >= sp.paid && i < sp.taken);
+    n.classList.toggle('on', i >= sp.paid && i < pay);
+    n.classList.toggle('q', i >= pay && i < sp.taken);
   });
+}
+
+// Aftelklok voor de betaling (seconden komen van de server, de telefoon telt zelf verder)
+let timerRefreshed = 0;
+function payLeft() {
+  const su = S?.me?.signup;
+  if (!su || su.pay_left == null || su.paid) return null;
+  return Math.max(0, su.pay_left - (performance.now() - S._at) / 1000);
+}
+function tickPayTimer() {
+  const box = app.querySelector('[data-bind="paytimer"]');
+  if (!box) return;
+  const left = payLeft();
+  if (left == null) return;
+  const m = Math.floor(left / 60), sec = Math.floor(left % 60);
+  box.querySelector('b').textContent = left > 0 ? `${m}:${String(sec).padStart(2, '0')}` : '0:00';
+  box.querySelector('.pay-lbl').textContent = left > 0 ? 'om te betalen' : 'Tijd om…';
+  const total = (S.spots?.minutes || 3) * 60;
+  box.querySelector('.fill').style.width = `${Math.min(100, (left / total) * 100)}%`;
+  box.classList.toggle('urgent', left < 60);
+  if (left <= 0 && performance.now() - timerRefreshed > 3000) { timerRefreshed = performance.now(); loop.refresh(); }
+}
+setInterval(tickPayTimer, 1000);
+function payTimer(s) {
+  const min = s.spots?.minutes || 3;
+  return el('section', { class: 'paytimer', 'data-bind': 'paytimer', role: 'timer' },
+    el('p', { class: 'pay-clock' }, el('b', { text: `${min}:00` }), ' ', el('span', { class: 'pay-lbl', text: 'om te betalen' })),
+    el('div', { class: 'track', 'aria-hidden': 'true' }, el('i', { class: 'fill' })),
+    el('p', { class: 'small', text: 'Niet op tijd betaald? Dan sluit je weer achteraan in de rij.' }));
 }
 
 function termsBox(a = S?.announce || {}) {
@@ -490,7 +533,7 @@ function drawSignup(s) {
   if (su) return drawPass(s, su);
   const typed = app.querySelector('#fn')?.value || '';   // wat al getypt was niet kwijtraken bij 'rij vol'
   const hadFocus = document.activeElement?.id === 'fn';
-  const full = s.spots.signed >= s.spots.max;   // de rij is al vol: je komt op de wachtlijst
+  const full = s.spots.taken >= s.spots.max;   // alle plekken bezet: je komt op de wachtlijst
   const nameIn = el('input', { id: 'fn', maxlength: 60, autocomplete: 'name', required: true, placeholder: 'Voor- en achternaam' });
   const btn = el('button', { class: 'btn pink', type: 'submit', text: full ? 'Zet me op de wachtlijst' : 'Reserveer mijn plek' });
   const form = el('form', { class: 'field', style: 'gap:14px', onsubmit: async (e) => {
@@ -511,8 +554,8 @@ function drawSignup(s) {
       btn.disabled = false;
     }
   } },
-    el('div', { class: 'field' }, el('label', { for: 'fn', text: 'Je naam voor de deelnemerslijst' }), nameIn),
-    full ? el('p', { class: 'note', text: `Er staan al ${s.spots.max} mensen in de rij, dus je komt op de wachtlijst.` }) : null,
+    el('div', { class: 'field' }, el('label', { for: 'fn', text: 'Weet je al zeker dat je meegaat? Vul dan hieronder je naam in!' }), nameIn),
+    full ? el('p', { class: 'note', text: `Alle ${s.spots.max} plekken zijn bezet, dus je komt op de wachtlijst. Betaalt iemand niet op tijd, dan schuif je door.` }) : null,
     termsBox(),
     btn);
 
@@ -535,8 +578,9 @@ function drawPass(s, su) {
   const link = (url, label, sub) => url
     ? el('a', { class: 'btn', href: url, target: '_blank', rel: 'noopener' }, label)
     : el('button', { class: 'btn ghost', disabled: true }, label, el('small', { text: sub }));
-  const statusText = paid ? 'Betaald, je plek is definitief' : isIn ? 'Gereserveerd, nog niet betaald' : 'Op de wachtlijst';
-  const pass = el('section', { class: `pass${isIn || paid ? '' : ' wait'}${paid ? ' paid' : ''}` },
+  const statusText = paid ? `${STATUS.d} Betaald, je plek is definitief`
+    : isIn ? (su.pay_started ? `${STATUS.p}: bezig met betalen` : `${STATUS.q}: nog niet betaald`) : 'Op de wachtlijst';
+  const pass = el('section', { class: `pass${isIn || paid ? '' : ' wait'}${paid ? ' paid' : isIn && su.pay_started ? ' paying' : ''}` },
     stripes(),
     el('div', { class: 'pass-body' },
       el('div', { class: 'pass-head' },
@@ -547,21 +591,24 @@ function drawPass(s, su) {
         el('span', {}, 'Wanneer', el('b', { text: s.announce.dates })),
         el('span', {}, 'Status', el('b', { class: 'pass-status', text: statusText }))),
       el('div', { class: 'pass-code', 'aria-hidden': 'true' })),
-    paid ? el('span', { class: 'stamp', 'aria-hidden': 'true', text: 'Betaald' }) : isIn ? depositSticker(s.announce, 'on-pass') : null);
+    paid ? el('span', { class: 'stamp', 'aria-hidden': 'true', text: 'Dabei!' }) : isIn ? depositSticker(s.announce, 'on-pass') : null);
 
   const kids = [];
   if (paid) {
     kids.push(el('h1', { class: 'ph-title', text: 'Je gaat mee!' }), pass,
-      el('p', { text: 'Doe nu mee in de app-groep en houd de kosten bij in WieBetaaltWat:' }),
+      el('p', { text: 'Kom erbij in de WhatsApp-groep en handig: check alvast in bij de WieBetaaltWat-lijst.' }),
       el('div', { class: 'links' },
         link(L.whatsapp, 'Word lid van de WhatsApp-groep', 'link volgt'),
-        link(L.wbw, 'Open de WieBetaaltWat-lijst', 'link volgt')));
+        link(L.wbw, 'Open de WieBetaaltWat-lijst', 'link volgt'),
+        L.house ? el('a', { class: 'btn house', href: L.house, target: '_blank', rel: 'noopener' }, 'Bekijk het huis') : null));
     if (!L.whatsapp || !L.wbw) kids.push(el('p', { class: 'muted', text: 'Nog niet alle links staan klaar. Bewaar deze pagina, ze verschijnen hier vanzelf.' }));
     kids.push(termsBox());
     if (su.paid_self) kids.push(el('button', { class: 'linkish', type: 'button', onclick: () => setPaid(false), text: 'Per ongeluk getikt? Zet terug op niet betaald' }));
   } else if (isIn) {
     const clicked = !!su.pay_started;
     kids.push(el('h1', { class: 'ph-title', text: 'Je plek is gereserveerd' }), pass);
+    if (su.notice === 'renewed') kids.push(el('p', { class: 'note', role: 'status', text: `Je tijd was om, maar er staat niemand op de wachtlijst. Je hebt opnieuw ${s.spots.minutes || 3} minuten.` }));
+    if (su.pay_left != null && L.pay) kids.push(payTimer(s));
     if (!L.pay) {
       kids.push(el('p', { text: 'De betaallink staat nog niet klaar. Bewaar deze pagina, hij verschijnt hier vanzelf.' }),
         el('div', { class: 'links' }, link(null, 'Betaal de aanbetaling', 'betaallink volgt')));
@@ -571,19 +618,20 @@ function drawPass(s, su) {
           payNote = false;
           startPayment(true);
         } }, 'Betaal de aanbetaling')));
-      if (payNote) kids.push(el('p', { class: 'note', role: 'status', text: 'Geen probleem: je plek blijft gereserveerd. Probeer het zo nog een keer.' }));
+      if (payNote) kids.push(el('p', { class: 'note', role: 'status', text: 'Geen probleem: probeer het nog een keer zolang de tijd loopt.' }));
     } else {
       kids.push(el('section', { class: 'paycheck' },
         el('h2', { text: 'Is het gelukt?' }),
-        el('p', { text: 'Tik op ‘Ik heb betaald!’ zodra je aanbetaling rond is. Dan verschijnen meteen de WhatsApp-groep en de WieBetaaltWat-lijst.' }),
+        el('p', { text: 'Tik op ‘Ik heb betaald!’ zodra je aanbetaling rond is.' }),
         el('button', { class: 'btn', type: 'button', onclick: (e) => setPaid(true, e.currentTarget) }, 'Ik heb betaald!'),
         el('button', { class: 'btn ghost', type: 'button', onclick: () => { payNote = true; startPayment(false); } }, 'Betalen lukte nog niet'),
         el('a', { class: 'linkish', href: L.pay, target: '_blank', rel: 'noopener', text: 'Open de betaallink opnieuw' })));
     }
     kids.push(termsBox());
   } else {
-    kids.push(el('h1', { class: 'ph-title', text: 'Je staat op de wachtlijst' }), pass,
-      el('p', { text: `Je bent nummer ${su.wait_pos} op de wachtlijst. De eerste ${s.spots.max} in de rij mogen betalen. Valt er iemand af, dan schuif je automatisch door en verschijnt hier vanzelf de betaallink.` }));
+    kids.push(el('h1', { class: 'ph-title', text: 'Je staat op de wachtlijst' }), pass);
+    if (su.notice === 'moved') kids.push(el('p', { class: 'note warn', role: 'status', text: `Je ${s.spots.minutes || 3} minuten waren om, dus je bent achteraan aangesloten. Je staat nu op plek ${su.wait_pos} van de wachtlijst. Toch al betaald? Laat het Bart even weten.` }));
+    kids.push(el('p', { text: `${su.notice === 'moved' ? '' : `Je bent nummer ${su.wait_pos} op de wachtlijst. `}Betaalt iemand niet op tijd of valt iemand af, dan schuif je automatisch door. Dan verschijnt hier de betaallink en heb je ${s.spots.minutes || 3} minuten om te betalen.` }));
   }
   kids.push(spotsBox(s));
   screen(s, ...kids);

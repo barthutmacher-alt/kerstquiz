@@ -1,8 +1,10 @@
 // Kerst- en wintersportgeluiden voor het grote scherm, zonder geluidsbestanden:
 // arrenbelletjes, een Alpenkoebel, een glockenspiel, een ski-swoosh en Jingle Bells.
-// Browsers staan geluid pas toe na een klik: gebruik de knop "Geluid aan".
+// Geluid staat standaard aan. Browsers laten het pas klinken na een eerste klik of toets ergens op de pagina;
+// tot die tijd wordt er niets klaargezet (anders komt alles in één keer tegelijk als het geluid vrijkomt).
 let ctx = null, master = null;
-const state = { on: false };
+const state = { on: true };
+try { state.on = localStorage.getItem('wb.sound') !== 'uit'; } catch { /* privémodus: standaard aan */ }
 
 function ac() {
   if (!ctx) {
@@ -15,6 +17,13 @@ function ac() {
   return ctx;
 }
 const now = () => ac().currentTime;
+const live = () => state.on && ac().state === 'running';
+let unlockCb = null;
+function unlock() {
+  if (!state.on) return;
+  ac().resume().then(() => { if (unlockCb) unlockCb(); }).catch(() => {});
+}
+['pointerdown', 'keydown', 'touchstart'].forEach((ev) => window.addEventListener(ev, unlock, { capture: true, passive: true }));
 
 function env(g, t, peak, attack, decay) {
   g.gain.setValueAtTime(0.0001, t);
@@ -119,22 +128,28 @@ function melody(notes, t, beat = 0.24, vol = 0.24) {
 
 export const sound = {
   get on() { return state.on; },
+  /** speelt het geluid nu echt? (false zolang de browser op een eerste klik wacht) */
+  get live() { return live(); },
+  onUnlock(fn) { unlockCb = fn; },
+  /** helemaal stil (meekijkscherm in de bediening) */
+  disable() { state.on = false; },
   toggle() {
     state.on = !state.on;
-    if (state.on) { ac(); sleigh(now() + 0.02, 8, 0.12); bell(N.G * 2, now() + 0.12, 0.8, 0.15); }
+    try { localStorage.setItem('wb.sound', state.on ? 'aan' : 'uit'); } catch { /* privémodus */ }
+    if (state.on) ac().resume().then(() => { sleigh(now() + 0.02, 8, 0.12); bell(N.G * 2, now() + 0.12, 0.8, 0.15); if (unlockCb) unlockCb(); }).catch(() => {});
   },
   /** laatste vijf seconden van een vraag */
-  tick() { if (state.on) sleigh(now(), 4, 0.07); },
+  tick() { if (live()) sleigh(now(), 4, 0.07); },
   /** tijd is om */
-  buzz() { if (!state.on) return; const t = now(); cowbell(t); cowbell(t + 0.28, 0.18); },
+  buzz() { if (!live()) return; const t = now(); cowbell(t); cowbell(t + 0.28, 0.18); },
   /** nieuwe vraag in beeld */
-  whoosh() { if (state.on) swoosh(now()); },
+  whoosh() { if (live()) swoosh(now()); },
   /** antwoord onthuld */
-  ding() { if (!state.on) return; const t = now(); bell(N.G * 2, t, 1.1, 0.2); bell(N.C6 * 2, t + 0.13, 1.4, 0.18); },
+  ding() { if (!live()) return; const t = now(); bell(N.G * 2, t, 1.1, 0.2); bell(N.C6 * 2, t + 0.13, 1.4, 0.18); },
   /** iemand op het podium */
-  podiumStep() { if (!state.on) return; const t = now(); bell(N.C * 2, t, 0.9, 0.18); bell(N.E * 2, t + 0.1, 0.9, 0.16); bell(N.G * 2, t + 0.2, 1.2, 0.16); },
+  podiumStep() { if (!live()) return; const t = now(); bell(N.C * 2, t, 0.9, 0.18); bell(N.E * 2, t + 0.1, 0.9, 0.16); bell(N.G * 2, t + 0.2, 1.2, 0.16); },
   drumroll(sec = 3) {
-    if (!state.on) return;
+    if (!live()) return;
     const t = now(), n = Math.floor(sec * 24);
     for (let i = 0; i < n; i++) {
       snare(t + i / 24, 0.08 + (i / n) * 0.3);
@@ -143,16 +158,16 @@ export const sound = {
   },
   /** het verborgen woord */
   reveal() {
-    if (!state.on) return;
+    if (!live()) return;
     const t = now();
     ['C', 'E', 'G', 'C6'].forEach((n, i) => bell(N[n] * (n === 'C6' ? 1 : 2), t + i * 0.09, 1.4, 0.17));
     sleigh(t, 10, 0.1);
   },
   /** winnaar */
-  fanfare() { if (state.on) melody(JINGLE, now() + 0.05, 0.2); },
+  fanfare() { if (live()) melody(JINGLE, now() + 0.05, 0.2); },
   /** de grote onthulling */
   jingle() {
-    if (!state.on) return;
+    if (!live()) return;
     const t = now() + 0.05;
     const t2 = melody(JINGLE, t, 0.22);
     melody(JINGLE_2, t2, 0.22);
