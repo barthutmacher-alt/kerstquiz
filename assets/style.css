@@ -651,7 +651,7 @@ body.preview .conn-bar { pointer-events: none; }
 .signup-sc .terms-small { font-size: .9vw; max-width: none; }
 
 /* ===== Inschrijving, versie 22 nov: drie statussen, betaalklok, namen in beeld ===== */
-/* In de rij = ijsblauw, Bier halen = goud, Ich bin dabei! = groen */
+/* In de rij = ijsblauw, Pinpas halen = goud, Ich bin dabei! = groen */
 .seatbar i.q { background: var(--ice); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend i { margin-right: 0; }
@@ -726,3 +726,53 @@ body.preview .conn-bar { pointer-events: none; }
 .enroll .terms-small { margin-top: auto; padding-top: 1vw; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
 .enroll .slidecol { align-self: center; }
 body.kind-signup .sound-btn { left: auto; right: 1.2vw; }
+
+/* ===== 12 dec: lobby, foto's bij vragen, filmpjes groot ===== */
+body[data-kind="lobby"] .sc-top .brand { font-size: 4.6vw; }
+body[data-kind="lobby"] .sc-top { min-height: 8vw; }
+.lobby .scan { margin-top: 1.2vw; font-size: 2.2vw; font-weight: 700; text-align: center; }
+
+/* wisselende foto's tijdens een vraag */
+.qslides { position: relative; width: 100%; height: 100%; min-height: 18vw; }
+.qslides img { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; border-radius: 1vw; box-shadow: 0 1vw 3vw rgba(0,0,0,.35); opacity: 0; transition: opacity .9s ease; }
+.qslides img.on { opacity: 1; }
+
+/* uitgesneden foto's bij het antwoord */
+.cropgrid { display: grid; gap: 1vw; width: 100%; height: 100%; align-content: center; justify-items: center; }
+.cropgrid.n4 { grid-template-columns: 1fr 1fr; }
+.cropgrid .crop { position: relative; overflow: hidden; border-radius: .6vw; box-shadow: 0 .8vw 2vw rgba(0,0,0,.4); background: #222;
+  animation: slap .5s cubic-bezier(.2,1.5,.4,1) both; }
+.cropgrid .crop img { position: absolute; max-width: none; filter: grayscale(1) contrast(1.05); }
+
+/* dia met alleen het filmpje */
+.screen #app.bare .vid-only { height: 100%; display: grid; place-items: center; }
+.vid-only video { max-width: 100%; max-height: calc(100vh - 7vw); border-radius: 1vw; background: #000; box-shadow: 0 1vw 3vw rgba(0,0,0,.45); }
+
+/* antwoord bij een filmpje: filmpje groot, antwoorden ernaast */
+.va { height: 100%; display: grid; grid-template-columns: 1.7fr 1fr; gap: 2.4vw; align-items: center; min-height: 0; }
+.va.portrait { grid-template-columns: auto 1fr; }
+.va-vid { min-height: 0; height: 100%; display: grid; place-items: center; }
+.va-vid video, .va-vid img { max-width: 100%; max-height: 100%; border-radius: 1vw; background: #000; box-shadow: 0 1vw 3vw rgba(0,0,0,.45); }
+.va.portrait .va-vid video { height: 100%; width: auto; }
+.va-side { display: grid; gap: 1.2vw; align-content: center; }
+.va-side .qt { font-size: 2.2vw; font-weight: 500; line-height: 1.2; }
+.va-side .tiles { grid-template-columns: 1fr; gap: .7vw; }
+.va-side .tile { min-height: 4.4vw; font-size: 1.7vw; padding-block: .5vw; grid-template-columns: 3vw 1fr auto; }
+.va-side .tile .shape { width: 3vw; height: 3vw; font-size: 1.5vw; }
+.va-side .explain-sc { font-size: 1.6vw; margin-top: .4vw; }
+
+/* diavoorstelling bij de inschrijving: alleen de foto zelf, zonder kader of opvulling */
+.slides .frame, .signup-sc .slides .frame, .enroll .slides .frame { background: none; box-shadow: none; border-radius: 0; overflow: visible; }
+.slides img { inset: 0; margin: auto; width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: initial;
+  border-radius: .8vw; box-shadow: 0 1vw 3vw rgba(0,0,0,.45); }
+
+.vid-only { width: 100%; }
+.vid-only video { max-height: none; }
+.va-vid video, .va.portrait .va-vid video { max-width: none; max-height: none; }
+.va.portrait { grid-template-columns: 1fr 1fr; }
+.va { grid-template-rows: 100%; }
+
+.va { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); }
+.va.portrait { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.va-vid { min-width: 0; overflow: hidden; }
+.vid-only { min-height: 0; overflow: hidden; }

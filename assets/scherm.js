@@ -54,7 +54,8 @@ function frame(main, { qr = true, top = true } = {}) {
   const meta = el('div', { class: 'meta' },
     s.q && !s.q.practice && (s.kind === 'question' || s.kind === 'answer') ? el('span', {}, 'Vraag ', el('b', { text: s.q.num }), ` van ${s.q.total}`) : null,
     s.conn && s.conn.open ? el('span', {}, el('b', { 'data-bind': 'guesses', text: s.conn.guesses }), ' gokken op de connectie') : null,
-    el('span', {}, el('b', { 'data-bind': 'players', text: s.players }), ' spelers'));
+    ['lobby', 'podium', 'announce', 'signup'].includes(s.kind) ? null
+      : el('span', {}, el('b', { 'data-bind': 'players', text: s.players }), ' spelers'));
   app.classList.toggle('bare', !top);
   app.replaceChildren(...[
     top ? el('header', { class: 'sc-top' }, el('span', { class: 'brand', text: 'Kerstquiz' }), stripes(), meta, qr ? joinMini() : null) : null,
@@ -72,6 +73,7 @@ function render() {
     if (stopConfetti) { stopConfetti(); stopConfetti = null; }
     document.querySelector('.searchlights')?.remove();
     document.body.classList.toggle('kind-signup', S.kind === 'signup');
+    document.body.dataset.kind = S.kind;
     snowCanvas.density = S.kind === 'announce' || S.kind === 'signup' ? 220 : S.kind === 'podium' ? 120 : 70;
     draw();
   } else update();
@@ -90,6 +92,7 @@ function draw() {
   switch (s.kind) {
     case 'lobby': return drawLobby(s);
     case 'round_intro': return frame(el('div', { class: 'sc-fill intro' }, el('h1', { text: s.label }), stripes(), el('p', { text: s.sub || '' })));
+    case 'video': return drawVideoIntro(s);
     case 'question': return drawQuestion(s);
     case 'answer': return drawAnswer(s);
     case 'leaderboard': return drawBoard(s);
@@ -115,7 +118,7 @@ function fillChips(box, names, max) {
 function drawLobby(s) {
   const chips = el('div', { class: 'chips', 'aria-live': 'polite' });
   frame(el('div', { class: 'lobby' },
-    el('div', {}, qrSvg(joinUrl), el('p', { class: 'url', text: joinShort })),
+    el('div', {}, qrSvg(joinUrl), el('p', { class: 'scan', text: 'Scan de code en doe mee' })),
     el('div', { class: 'count' },
       el('span', { class: 'big-num', 'data-bind': 'players', text: s.players }),
       el('p', { text: "collega's doen mee. Scan de code en kies een naam." }),
@@ -145,9 +148,53 @@ function qHead(s, media, withClock) {
 /* Beeld bij de vraag: foto, of een filmpje dat tijdens de vraag bevriest en bij het antwoord doorspeelt */
 function media(s, phase) {
   const q = s.q;
+  if (phase === 'answer' && s.reveal.images?.length) return cropGrid(s.reveal.images);
+  if (q.video && q.video_mode === 'intro') return phase === 'question' ? stillEl(q) : videoEl(q, 'answer', s);
   if (q.video) return videoEl(q, phase, s);
+  if (q.images?.length && !(phase === 'answer' && s.reveal.image)) return qSlides(q.images);
   const image = phase === 'answer' ? (s.reveal.image || q.image) : q.image;
   return image ? el('img', { src: image, alt: '' }) : null;
+}
+
+/* Wisselende foto's bij een vraag */
+function qSlides(urls) {
+  const box = el('div', { class: 'qslides' }, urls.map((u, i) => el('img', { src: u, alt: '', class: i ? '' : 'on' })));
+  let n = 0;
+  const tick = () => {
+    if (!box.isConnected) return;
+    const imgs = box.querySelectorAll('img');
+    imgs[n % imgs.length].classList.remove('on');
+    n++;
+    imgs[n % imgs.length].classList.add('on');
+    later(2600, tick);
+  };
+  later(2600, tick);
+  return box;
+}
+
+/* Foto's bij het antwoord, elk uitgesneden tot het stuk dat ertoe doet */
+function cropGrid(list) {
+  return el('div', { class: `cropgrid n${list.length}` }, list.map((x, i) => {
+    const [x0, y0, x1, y1] = x.crop || [0, 0, 1, 1];
+    const cw = x1 - x0, ch = y1 - y0;
+    const img = el('img', { src: x.url, alt: '' });
+    img.style.cssText = `width:${100 / cw}%;height:${100 / ch}%;left:${(-x0 / cw) * 100}%;top:${(-y0 / ch) * 100}%`;
+    const box = el('div', { class: 'crop' }, img);
+    const ar = ((x.ratio || 1) * cw) / ch;
+    box.style.aspectRatio = String(ar);
+    box.style.width = `min(100%, ${(list.length > 2 ? 12.5 : 26) * ar}vw)`;
+    box.style.animationDelay = `${0.35 + i * 0.45}s`;
+    return box;
+  }));
+}
+
+/* Stilstaand beeld van het filmpje op het moment dat het bevroor */
+function stillEl(q) {
+  const v = el('video', { playsinline: true, preload: 'auto', muted: true, poster: q.video.replace(/=m\d+$/, '=w1600-h1200') });
+  v.muted = true;
+  v.addEventListener('loadedmetadata', () => { v.currentTime = Number(q.video_at || 0); }, { once: true });
+  v.src = q.video;
+  return v;
 }
 
 function videoEl(q, phase, s) {
@@ -168,6 +215,8 @@ function videoEl(q, phase, s) {
         requestAnimationFrame(watch);
       };
       requestAnimationFrame(watch);
+    } else if (q.video_mode === 'reveal') {
+      play();
     } else {
       v.addEventListener('seeked', play, { once: true });
       v.currentTime = at;
@@ -189,6 +238,29 @@ function tiles(q, reveal) {
     if (reveal) requestAnimationFrame(() => requestAnimationFrame(() => { t.querySelector('.bar').style.width = `${(reveal.dist[i] / max) * 100}%`; }));
     return t;
   }));
+}
+
+/* Filmpje zo groot mogelijk in zijn vak, zonder zwarte randen */
+function fitVideo(v) {
+  const fit = () => {
+    const box = v.parentElement;
+    if (!box || !v.videoWidth) return;
+    const ar = v.videoWidth / v.videoHeight;
+    const W = box.clientWidth, H = box.clientHeight;
+    const w = Math.min(W, H * ar);
+    v.style.width = `${w}px`; v.style.height = `${w / ar}px`;
+  };
+  v.addEventListener('loadedmetadata', () => {
+    fit();
+    if (v.parentElement && window.ResizeObserver) new ResizeObserver(fit).observe(v.parentElement);
+  });
+  return v;
+}
+
+/* Eerst alleen het filmpje, groot; het bevriest op het spannende moment */
+function drawVideoIntro(s) {
+  const v = fitVideo(videoEl(s.q, 'question', s));
+  frame(el('div', { class: 'vid-only' }, v), { qr: false, top: false });
 }
 
 function drawQuestion(s) {
@@ -222,6 +294,7 @@ function drawQuestion(s) {
 
 function drawAnswer(s) {
   const q = s.q, r = s.reveal;
+  if (q.video && q.video_mode) return drawVideoAnswer(s);
   const m = media(s, 'answer');
   let body;
   if (q.kind === 'estimate') {
@@ -237,6 +310,34 @@ function drawAnswer(s) {
   }
   frame(el('div', { class: `qwrap${m ? ' has-img' : ''}` }, qHead(s, m, false), body));
   sound.ding();
+}
+
+/* Antwoord bij een filmpje: het filmpje groot, de antwoorden ernaast. Bij een uitgestelde onthulling
+   (reveal_delay) blijft het goede antwoord verborgen tot het filmpje klaar is. */
+function drawVideoAnswer(s) {
+  const q = s.q, r = s.reveal;
+  const v = fitVideo(videoEl(q, 'answer', s));
+  const side = el('div', { class: 'va-side' });
+  const portrait = q.video_mode === 'reveal';
+  frame(el('div', { class: `va${portrait ? ' portrait' : ''}` }, el('div', { class: 'va-vid' }, v), side));
+  const showTiles = (revealed) => {
+    side.replaceChildren(...[
+      el('p', { class: 'qt', text: q.text }),
+      tiles(q, revealed ? r : null),
+      revealed && r.explanation ? el('p', { class: 'explain-sc', text: r.explanation }) : null].filter(Boolean));
+  };
+  const delay = Number(r.delay || 0);
+  const left = delay - (s.elapsed || 0);
+  if (left > 0.3) {
+    showTiles(false);
+    let done = false;
+    const go = () => { if (done || !side.isConnected) return; done = true; showTiles(true); sound.ding(); };
+    v.addEventListener('ended', go, { once: true });
+    later(left * 1000, go);
+  } else {
+    showTiles(true);
+    sound.ding();
+  }
 }
 
 /* ---------- stand ---------- */
@@ -369,7 +470,7 @@ function drawAnnounce(s) {
 }
 
 /* ---------- inschrijving ---------- */
-const STATUS = { q: 'In de rij', p: 'Bier halen', d: 'Ich bin dabei!' };
+const STATUS = { q: 'In de rij', p: 'Pinpas halen', d: 'Ich bin dabei!' };
 function drawSignup(s) {
   const a = s.announce;
   frame(el('div', { class: 'enroll' },
@@ -409,7 +510,7 @@ async function loadSlides() {
   if (slideList) return slideList;
   try {
     const list = await rpc('get_slides');
-    slideList = list.map((t) => `https://lh3.googleusercontent.com/pw/${t}=w1280-h960`);
+    slideList = list.map((t) => `https://lh3.googleusercontent.com/pw/${t}=w1600-h1200`);
     for (let i = slideList.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [slideList[i], slideList[j]] = [slideList[j], slideList[i]]; }
   } catch { slideList = []; }
   return slideList;

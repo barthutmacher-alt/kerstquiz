@@ -73,7 +73,8 @@ function build() {
   ui.playerSum = el('summary');
   ui.guesses = el('div', { class: 'list' });
   ui.guessSum = el('summary');
-  ui.jump = el('select', { id: 'jump', 'aria-label': 'Kies een stap' });
+  ui.jump = el('select', { id: 'jump', 'aria-label': 'Kies een stap', onchange: () => { ui.jumpChosen = ui.jump.value; jumpState(); } });
+  ui.jumpBtn = el('button', { class: 'btn ghost', type: 'button', disabled: true, onclick: jump, text: 'Ga naar deze stap' });
 
   const fld = (id, label, input) => el('div', { class: 'field' }, el('label', { for: id, text: label }), input);
 
@@ -106,8 +107,7 @@ function build() {
     el('details', {}, ui.guessSum, ui.guesses),
     el('details', {}, ui.playerSum, ui.players),
     el('details', {}, el('summary', { text: 'Naar een andere stap' }),
-      el('div', { style: 'display:grid;gap:10px' }, ui.jump,
-        confirmBtn('Ga naar deze stap', () => `Zeker? Alle schermen gaan naar "${stepName(S.all_steps[Number(ui.jump.value)])}"`, jump, 'btn ghost'))),
+      el('div', { style: 'display:grid;gap:10px' }, ui.jump, ui.jumpBtn)),
     el('details', { class: 'danger' }, el('summary', { text: 'Opnieuw beginnen' }),
       el('div', { style: 'display:grid;gap:10px' },
         confirmBtn('Quiz opnieuw beginnen (spelers blijven)', 'Tik nogmaals: alle antwoorden wissen', () => reset('quiz')),
@@ -180,6 +180,7 @@ function stepName(st) {
   const n = nums[st.q_idx];
   switch (st.kind) {
     case 'lobby': return 'Lobby: spelers doen mee';
+    case 'video': return `Filmpje bij vraag ${n}`;
     case 'question': return n === 'oefen' ? 'Oefenvraag' : `Vraag ${n}`;
     case 'answer': return n === 'oefen' ? 'Antwoord oefenvraag' : `Antwoord vraag ${n}`;
     case 'leaderboard': return st.label || 'Tussenstand';
@@ -238,7 +239,7 @@ function update() {
   const max = Number(s.settings.max_spots || 29);
   if (s.kind === 'signup' || s.kind === 'announce') {
     const sp = s.spots || { paid: paidN, pending: 0, waiting: 0 };
-    st.push(stat(`${sp.paid}/${max}`, 'Ich bin dabei!'), stat(sp.pending, 'Bier halen'), stat(sp.queued ?? 0, 'In de rij'));
+    st.push(stat(`${sp.paid}/${max}`, 'Ich bin dabei!'), stat(sp.pending, 'Pinpas halen'), stat(sp.queued ?? 0, 'In de rij'));
     if (sp.waiting) st.push(stat(sp.waiting, 'wachtlijst'));
   }
   ui.stats.replaceChildren(...st);
@@ -254,7 +255,9 @@ function update() {
     ui.jump.replaceChildren(...s.all_steps.map((x) => el('option', { value: x.idx, text: `${x.idx + 1}. ${stepName(x)}` })));
     settingsFilled = true;
   }
-  if (document.activeElement !== ui.jump) ui.jump.value = String(s.step);
+  // Gekozen stap blijft staan tot je op "Ga naar deze stap" tikt; daarna volgt de lijst weer de huidige stap
+  if (ui.jumpChosen == null || Number(ui.jumpChosen) === s.step) { ui.jumpChosen = null; ui.jump.value = String(s.step); }
+  jumpState();
 
   // de aftelklok telt niet mee, anders bouwt de lijst elke seconde opnieuw op (en vergeet hij een half bevestigde knop)
   const listsKey = JSON.stringify([s.signup_list.map((x) => ({ ...x, pay_left: x.pay_left == null })), s.guess_list,
@@ -264,7 +267,7 @@ function update() {
     : x.paid ? (x.paid_self ? 'Ich bin dabei! (zelf gemeld)' : 'Ich bin dabei!')
     : x.pos == null ? 'komt zo binnen'
     : x.pos > max ? (x.moved ? 'wachtlijst (tijd was om)' : 'wachtlijst')
-    : `${x.pay_started ? 'Bier halen (op de betaallink getikt)' : 'In de rij'}${x.pay_left != null ? `, nog ${clock(x.pay_left)}` : ''}`;
+    : `${x.pay_started ? 'Pinpas halen (op de betaallink getikt)' : 'In de rij'}${x.pay_left != null ? `, nog ${clock(x.pay_left)}` : ''}`;
   if (listsKey !== lastLists) {
     lastLists = listsKey;
     ui.signupSum.textContent = `Inschrijvingen (${taken}${taken > max ? `, waarvan ${taken - max} wachtlijst` : ''}, ${paidN} betaald)`;
@@ -310,9 +313,16 @@ async function saveSettings(e) {
   await act(() => rpc('host_set_settings', { p_pin: pin, p_pay: ui.pay.value, p_whatsapp: ui.wa.value, p_wbw: ui.wbw.value,
     p_max: Number(ui.max.value), p_minutes: Number(ui.minutes.value) || 3, p_house: ui.house.value }), 'Opgeslagen');
 }
+function jumpState() {
+  const to = Number(ui.jump.value);
+  ui.jumpBtn.disabled = !S || !Number.isFinite(to) || to === S.step;
+}
 async function jump() {
   const to = Number(ui.jump.value);
-  await act(() => rpc('host_goto', { p_pin: pin, p_from: S.step, p_to: to }));
+  if (!Number.isFinite(to) || to === S.step) return;
+  ui.jumpBtn.disabled = true;
+  const err = await act(() => rpc('host_goto', { p_pin: pin, p_from: S.step, p_to: to }));
+  if (!err) ui.jumpChosen = null;
 }
 async function reset(scope) {
   await act(() => rpc('host_reset', { p_pin: pin, p_scope: scope }),

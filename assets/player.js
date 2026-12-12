@@ -134,6 +134,7 @@ function draw() {
     case 'round_intro': return screen(s, center(
       el('h1', { class: 'ph-title', text: s.label }),
       el('p', { class: 'ph-lead', text: s.sub || '' })));
+    case 'video': return lookUp(s, 'Kijk mee!');
     case 'question': return drawQuestion(s);
     case 'answer': return drawAnswer(s);
     case 'leaderboard': return drawBoard(s);
@@ -196,6 +197,7 @@ function drawQuestion(s) {
   const kids = [meta, bar, el('p', { class: 'q-text', text: q.text })];
   if (q.image) kids.push(el('img', { class: 'q-img', src: imgSize(q.image, 900), alt: '', loading: 'eager' }));
   if (q.video) kids.push(el('p', { class: 'look-up', text: 'Kijk naar het filmpje op het grote scherm.' }));
+  else if (q.images?.length) kids.push(el('p', { class: 'look-up', text: "Kijk naar de foto's op het grote scherm." }));
 
   if (q.kind === 'estimate') {
     if (mine) kids.push(waitBox(`Jouw schatting: ${q.unit ? q.unit + ' ' : ''}${fmt(mine.value)}`));
@@ -269,7 +271,13 @@ async function send(qIdx, payload) {
 }
 
 /* ---------- antwoord ---------- */
+// Bij een uitgestelde onthulling (filmpje speelt eerst verder) wacht de telefoon op het grote scherm.
 function drawAnswer(s) {
+  const d = Number(s.reveal?.delay || 0);
+  if (d > 0) return holdUntil(s, d, (x) => lookUp(x, 'Wat gebeurde er?'), drawAnswerNow);
+  return drawAnswerNow(s);
+}
+function drawAnswerNow(s) {
   const q = s.q, r = s.reveal, me = s.me;
   const ans = me.answer;
   const pts = me.points || 0;
@@ -451,7 +459,7 @@ function drawAnnounce(s) {
 }
 
 // Drie statussen in de rij. Elke plek in de rij telt als bezet; wie niet op tijd betaalt, sluit achteraan aan.
-const STATUS = { q: 'In de rij', p: 'Bier halen', d: 'Ich bin dabei!' };
+const STATUS = { q: 'In de rij', p: 'Pinpas halen', d: 'Ich bin dabei!' };
 function spotsText(s) {
   const sp = s.spots, left = Math.max(0, sp.max - sp.taken);
   const su = s.me?.signup;
@@ -482,7 +490,7 @@ function spotsBox(s) {
   fillWho(who, s.signups);
   return box;
 }
-// Groen = Ich bin dabei!, goud = Bier halen, ijsblauw = In de rij, donker = nog vrij
+// Groen = Ich bin dabei!, goud = Pinpas halen, ijsblauw = In de rij, donker = nog vrij
 function paintSeats(bar, sp) {
   if (!bar) return;
   const pay = sp.paid + sp.pending;
