@@ -54,8 +54,7 @@ function frame(main, { qr = true, top = true } = {}) {
   const meta = el('div', { class: 'meta' },
     s.q && !s.q.practice && (s.kind === 'question' || s.kind === 'answer') ? el('span', {}, 'Vraag ', el('b', { text: s.q.num }), ` van ${s.q.total}`) : null,
     s.conn && s.conn.open ? el('span', {}, el('b', { 'data-bind': 'guesses', text: s.conn.guesses }), ' gokken op de connectie') : null,
-    ['lobby', 'podium', 'announce', 'signup'].includes(s.kind) ? null
-      : el('span', {}, el('b', { 'data-bind': 'players', text: s.players }), ' spelers'));
+    null);
   app.classList.toggle('bare', !top);
   app.replaceChildren(...[
     top ? el('header', { class: 'sc-top' }, el('span', { class: 'brand', text: 'Kerstquiz' }), stripes(), meta, qr ? joinMini() : null) : null,
@@ -121,7 +120,7 @@ function drawLobby(s) {
     el('div', {}, qrSvg(joinUrl), el('p', { class: 'scan', text: 'Scan de code en doe mee' })),
     el('div', { class: 'count' },
       el('span', { class: 'big-num', 'data-bind': 'players', text: s.players }),
-      el('p', { text: "collega's doen mee. Scan de code en kies een naam." }),
+      el('p', { text: "collega's doen mee." }),
       chips)), { qr: false });
   fillChips(chips, s.names || [], 60);
 }
@@ -141,7 +140,9 @@ function qHead(s, media, withClock) {
   const q = s.q;
   return el('div', { class: `qhead${media ? ' has-img' : ''}` },
     el('p', { class: 'qt' }, q.practice ? el('small', { text: 'Oefenvraag, telt niet mee' }) : null, q.text),
-    media ? el('div', { class: 'qimg' }, media) : null,
+    media ? (q.image_credit && media.tagName === 'IMG'
+      ? el('div', { class: 'qimg has-credit' }, media, el('span', { class: 'credit', text: q.image_credit }))
+      : el('div', { class: 'qimg' }, media)) : null,
     withClock ? clock(s) : el('div'));
 }
 
@@ -307,6 +308,11 @@ function drawAnswer(s) {
         r.explanation ? el('p', { class: 'explain-sc', text: r.explanation }) : null));
   } else {
     body = el('div', {}, tiles(q, r), r.explanation ? el('p', { class: 'explain-sc', text: r.explanation }) : null);
+  }
+  if (q.layout === 'photo' && m && q.kind !== 'estimate') {
+    return frame(el('div', { class: 'pa' },
+      el('div', { class: 'pa-side' }, el('p', { class: 'qt', text: q.text }), body),
+      el('div', { class: 'pa-img' }, m)));
   }
   frame(el('div', { class: `qwrap${m ? ' has-img' : ''}` }, qHead(s, m, false), body));
   sound.ding();
@@ -517,8 +523,7 @@ async function loadSlides() {
 }
 function slideshow() {
   const a = el('img', { alt: '' }), b = el('img', { alt: '' });
-  const box = el('figure', { class: 'slides' }, el('div', { class: 'frame' }, a, b),
-    el('figcaption', { text: 'Uit het archief: Winterberg 2019 tot 2026' }));
+  const box = el('figure', { class: 'slides' }, el('figcaption', { class: 'over', text: 'Uit het archief' }), el('div', { class: 'frame' }, a, b));
   let n = 0, front = a, back = b, misses = 0;
   const next = (list) => {
     if (!box.isConnected || !list.length || misses > 8) return;

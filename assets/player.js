@@ -213,14 +213,20 @@ function drawQuestion(s) {
         el('div', { class: 'estimate' }, q.unit ? el('span', { class: 'unit', text: q.unit }) : null, inp), btn));
     }
   } else {
-    const opts = el('div', { class: `opts${mine ? ' locked' : ''}`, 'data-answer': '' },
-      q.options.map((o, i) => el('button', {
-        class: `opt c${i}${mine && mine.choice === i ? ' chosen' : ''}`, type: 'button', disabled: !!mine,
-        'aria-label': `${SHAPES[i]}: ${o}`,
-        onclick: () => send(q.idx, { choice: i }),
-      }, icon(i), el('span', { text: o }))));
-    kids.push(opts);
-    if (mine) kids.push(waitBox('Antwoord binnen. Wacht op de rest…'));
+    if (mine) {
+      // Gekozen: de gekleurde knoppen verdwijnen, zodat niemand op een ander scherm kan afkijken
+      kids.push(el('div', { class: 'picked', 'data-answer': '' },
+        el('span', { class: 'lbl', text: 'Jouw antwoord' }),
+        el('p', { class: 'ans', text: q.options[mine.choice] ?? '' })));
+      kids.push(waitBox('Antwoord binnen. Wacht op de rest…'));
+    } else {
+      kids.push(el('div', { class: 'opts', 'data-answer': '' },
+        q.options.map((o, i) => el('button', {
+          class: `opt c${i}`, type: 'button',
+          'aria-label': `${SHAPES[i]}: ${o}`,
+          onclick: () => send(q.idx, { choice: i }),
+        }, icon(i), el('span', { text: o })))));
+    }
   }
   screen(s, ...kids);
   tick();
