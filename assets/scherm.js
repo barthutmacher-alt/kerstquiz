@@ -523,7 +523,7 @@ async function loadSlides() {
 }
 function slideshow() {
   const a = el('img', { alt: '' }), b = el('img', { alt: '' });
-  const box = el('figure', { class: 'slides' }, el('figcaption', { class: 'over', text: 'Uit het archief' }), el('div', { class: 'frame' }, a, b));
+  const box = el('figure', { class: 'slides' }, el('div', { class: 'frame' }, a, b));
   let n = 0, front = a, back = b, misses = 0;
   const next = (list) => {
     if (!box.isConnected || !list.length || misses > 8) return;
