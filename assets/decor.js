@@ -77,7 +77,9 @@ export const snowCanvas = (() => {
   c.setAttribute('aria-hidden', 'true');
   let flakes = [], target = 70, last = 0, running = false;
   const make = (y) => ({ x: Math.random(), y: y ?? Math.random(), r: 0.5 + Math.random() ** 2 * 3.2, v: 0.02 + Math.random() * 0.05, w: Math.random() * 6.28, d: 0.4 + Math.random() });
-  const fit = () => { c.width = innerWidth * devicePixelRatio; c.height = innerHeight * devicePixelRatio; };
+  // vaste, lage tekenresolutie (max 1280 px breed): zachte vlokjes zie je niet scherper op 4K, maar het scheelt veel rekenwerk
+  let k = 1;
+  const fit = () => { k = Math.min(1, 1280 / innerWidth); c.width = Math.round(innerWidth * k); c.height = Math.round(innerHeight * k); };
   function frame(t) {
     if (!running) return;
     const dt = Math.min(0.05, (t - last) / 1000 || 0); last = t;
@@ -92,7 +94,7 @@ export const snowCanvas = (() => {
       if (f.y > 1.03) Object.assign(f, make(-0.03));
       ctx.globalAlpha = 0.35 + Math.min(0.6, f.r / 5);
       ctx.beginPath();
-      ctx.arc((f.x + Math.sin(f.w) * 0.012) * W, f.y * H, f.r * devicePixelRatio * (innerWidth / 1600), 0, 6.283);
+      ctx.arc((f.x + Math.sin(f.w) * 0.012) * W, f.y * H, f.r * k * (innerWidth / 1600), 0, 6.283);
       ctx.fill();
     }
     ctx.globalAlpha = 1;

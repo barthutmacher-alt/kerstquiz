@@ -420,7 +420,6 @@ function drawConnReveal(s) {
     board);
   frame(sc, { qr: false });
   const t0 = (s.elapsed || 0) * 1000;
-  placed.forEach((w, k) => later((0.6 + k * step) * 1000 - t0, () => sound.tick()));
   later(done * 1000 - t0, () => { sound.reveal(); searchlights(); });
   later(stage2 * 1000 - t0, () => { sc.classList.add('stage2'); sound.whoosh(); });
   top.forEach((t, i) => later((stage2 + 0.5 + (top.length - 1 - i) * 0.55) * 1000 - t0, () => sound.podiumStep()));
