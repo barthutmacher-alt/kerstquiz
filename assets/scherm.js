@@ -492,7 +492,6 @@ function drawSignup(s) {
   frame(el('div', { class: 'enroll' },
     el('div', { class: 'left' },
       el('div', { class: 'head' },
-        qrSvg(joinUrl),
         el('div', {},
           el('h2', { text: `${a.kicker} ${a.year}` }),
           el('p', { class: 'sub', text: a.dates }),
@@ -501,11 +500,19 @@ function drawSignup(s) {
         el('span', { class: 'big-num', 'data-bind': 'left', text: '' }),
         el('span', { class: 'lbl', 'data-bind': 'leftlbl', text: '' })),
       el('p', { class: 'lbl-note', 'data-bind': 'fullnote', hidden: true, text: 'Nieuwe aanmeldingen komen op de wachtlijst.' }),
-      el('div', { class: 'seatbar', style: `--max:${s.spots.max}` }, Array.from({ length: s.spots.max }, () => el('i'))),
       el('p', { class: 'legend' },
         el('span', {}, el('i', { class: 'q' }), STATUS.q), el('span', {}, el('i', { class: 'on' }), STATUS.p),
-        el('span', {}, el('i', { class: 'paid' }), STATUS.d), el('span', { class: 'wl', 'data-bind': 'wl' })),
+        el('span', {}, el('i', { class: 'paid' }), STATUS.d)),
       el('div', { class: 'who' }, el('h3', { text: 'Wie gaan er mee?' }), el('div', { class: 'names' })),
+      el('div', { class: 'who wait', hidden: true },
+        el('h3', {}, 'Wachtlijst ', el('span', { 'data-bind': 'wlcount' })), el('div', { class: 'names wl' })),
+      // Aanmelden, en terugkijken: op dezelfde telefoon opent de code je skipas
+      el('div', { class: 'signup-qr' },
+        qrSvg(joinUrl),
+        el('div', {},
+          el('h3', { text: 'Aanmelden' }),
+          el('p', { text: 'Scan de code met je telefoon.' }),
+          el('p', { class: 'small', text: 'Al aangemeld? Scan opnieuw met dezelfde telefoon: dan zie je je ticket en alle info, en kun je je aanmelding overdragen.' }))),
       a.terms ? el('p', { class: 'terms-small', text: a.terms }) : null),
     el('div', { class: 'slidecol' }, slideshow())), { qr: false, top: false });
   seen.clear();
@@ -564,14 +571,8 @@ function updateSignup() {
   app.querySelector('[data-bind="leftlbl"]').textContent = done ? `Alle ${sp.max} zijn dabei!`
     : left === 1 ? 'plek over' : 'plekken over';
   app.querySelector('[data-bind="fullnote"]').hidden = done || left > 0;
-  const pay = sp.paid + sp.pending;
-  app.querySelectorAll('.seatbar i').forEach((n, i) => {
-    n.classList.toggle('paid', i < sp.paid);
-    n.classList.toggle('on', i >= sp.paid && i < pay);
-    n.classList.toggle('q', i >= pay && i < sp.taken);
-  });
   // Iedereen in de rij met naam, in volgorde van binnenkomst. Een nieuwe naam of statuswissel popt even op.
-  const box = app.querySelector('.names');
+  const box = app.querySelector('.names:not(.wl)');
   const list = s.signups || [];
   const key = list.map((x) => x.n + x.s).join('|');
   if (box && box.dataset.k !== key) {
@@ -585,5 +586,16 @@ function updateSignup() {
     }));
     box.closest('.who').hidden = !list.length;
   }
-  app.querySelector('[data-bind="wl"]').textContent = sp.waiting ? `+ ${sp.waiting} op de wachtlijst` : '';
+  // Wachtlijst als apart blok onder de namen; bij veel namen worden de bolletjes iets kleiner
+  const wl = s.waitlist || [];
+  app.querySelector('.enroll .left')?.classList.toggle('many', list.length + wl.length > 36);
+  const wbox = app.querySelector('.names.wl');
+  const wkey = wl.map((x) => x.n).join('|');
+  if (wbox && wbox.dataset.k !== wkey) {
+    const before = new Set((wbox.dataset.k || '').split('|'));
+    wbox.dataset.k = wkey;
+    wbox.replaceChildren(...wl.map((x) => el('span', { class: `chip w${before.has(x.n) ? '' : ' pop'}`, text: x.n })));
+    wbox.closest('.who').hidden = !wl.length;
+    app.querySelector('[data-bind="wlcount"]').textContent = wl.length ? `(${wl.length})` : '';
+  }
 }

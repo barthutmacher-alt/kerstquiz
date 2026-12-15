@@ -889,3 +889,24 @@ body[data-kind="lobby"] .sc-top { min-height: 10vw; }
 .pass.claim .small { font-size: 14px; color: #4F6B75; margin: 0; }
 .pass.claim .pass-body { display: grid; gap: 4px; }
 .btn.armed { box-shadow: inset 0 0 0 2px var(--red); color: var(--snow); }
+
+/* ===== inschrijfdia: wachtlijst apart, QR-code met uitleg onderaan ===== */
+.enroll .head { grid-template-columns: 1fr; }
+.enroll .who.wait h3 span { color: var(--snow); font-weight: 700; }
+.enroll .chip.w { color: var(--ice); box-shadow: inset 0 0 0 .12vw rgba(169, 214, 229, .45); }
+.enroll .signup-qr { margin-top: auto; display: grid; grid-template-columns: 6.6vw minmax(0, 1fr); gap: 1.2vw; align-items: center; }
+.enroll .signup-qr .qr { width: 6.6vw; }
+.enroll .signup-qr h3 { font-size: 2.3vw; line-height: 1; color: var(--gold); margin: 0 0 .35vw; }
+.enroll .signup-qr p { margin: 0; font-size: 1.05vw; line-height: 1.35; font-weight: 500; }
+.enroll .signup-qr p.small { font-size: .92vw; font-weight: 400; color: var(--ice); margin-top: .25vw; }
+.enroll .left .terms-small { margin-top: 0; }
+/* meer ruimte voor de namen en de wachtlijst */
+.enroll { grid-template-columns: minmax(0, 1fr) 51vw; }
+.enroll .left { overflow: hidden; }
+.enroll .big-num { font-size: 4.8vw; }
+.enroll .leftrow { margin-top: 0; }
+.enroll .names { gap: .4vw; }
+.enroll .left.many .chip { font-size: .9vw; }
+
+.host .su-move { display: grid; gap: 8px; }
+.host .su-move select { min-height: 46px; }

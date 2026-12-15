@@ -113,6 +113,7 @@ function build() {
       ui.status),
     el('details', {}, ui.signupSum, el('div', { style: 'display:grid;gap:10px' },
       el('div', { class: 'row2' }, ui.addBtn, el('button', { class: 'btn ghost', type: 'button', onclick: copyList, text: 'Kopieer lijst' })),
+      el('button', { class: 'btn ghost', type: 'button', onclick: (e) => makeFlyer(e.currentTarget), text: 'Download flyer (A4, pdf)' }),
       ui.addForm, ui.signups)),
     el('details', {}, el('summary', { text: 'Links en aantal plekken' }),
       el('form', { style: 'display:grid;gap:12px', onsubmit: saveSettings },
@@ -330,11 +331,41 @@ function update() {
   }
 }
 
+/* ---------- flyer (A4, pdf) met de stand van nu ---------- */
+const STICKER = 'Bij een lange wachtlijst zal er eventueel gekeken worden naar een extra huis';
+const loadScript = (src) => new Promise((ok, fail) => {
+  if (document.querySelector(`script[src="${src}"]`)) return ok();
+  const n = document.createElement('script');
+  n.src = src; n.onload = ok; n.onerror = () => fail(new Error(`${src} laden lukte niet`));
+  document.head.append(n);
+});
+async function makeFlyer(btn) {
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Flyer maken…';
+  try {
+    await Promise.all([loadScript('assets/vendor/jspdf.umd.min.js'), loadScript('assets/vendor/qrcode.js')]);
+    const [{ buildFlyer }, { default: fonts }] = await Promise.all([import('./flyer.js'), import('./vendor/flyer-fonts.js')]);
+    const s = await rpc('host_state', { p_pin: pin });   // altijd de stand van dit moment
+    const doc = buildFlyer({ jsPDF: window.jspdf.jsPDF, fonts, qrcode: window.qrcode, data: {
+      announce: s.announce || {}, max: Number(s.settings.max_spots || 29),
+      list: s.signup_list.filter((x) => !x.removed && x.pos != null),
+      url: new URL('.', location.href).href, stamp: new Date(), sticker: STICKER } });
+    const d = new Date(), p2 = (v) => String(v).padStart(2, '0');
+    doc.save(`Winterberg-flyer-${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}.pdf`);
+    ui.status.textContent = 'Flyer gedownload';
+  } catch (e) {
+    ui.status.textContent = `Flyer maken lukte niet: ${e.message}`;
+  }
+  btn.disabled = false;
+  btn.textContent = label;
+}
+
 /* ---------- inschrijvingen corrigeren ---------- */
 let edit = null;   // { id, value }: open bewerkpaneel bij één inschrijving
 const ticketUrl = (code) => new URL(`./?ticket=${code}`, location.href).href;
 function toggleEdit(x) {
-  edit = edit?.id === x.id ? null : { id: x.id, value: null, scroll: true };
+  edit = edit?.id === x.id ? null : { id: x.id, value: null, after: undefined, scroll: true };
   lastLists = '';
   update();
 }
@@ -347,6 +378,7 @@ function editPanel(x) {
     if (!err) edit.value = null;
   } }, inp, el('button', { class: 'btn', type: 'submit', text: 'Opslaan' }))];
   if (x.prev_names?.length) kids.push(el('p', { class: 'muted', text: `Eerdere namen: ${x.prev_names.join(', ')}` }));
+  if (!x.is_host) kids.push(moveBox(x));
   if (!x.is_host) {
     kids.push(el('p', { class: 'muted', text: `${x.phone ? 'Staat op een telefoon.' : 'Staat nog niet op een telefoon.'}${
       x.claim_by === 'self' ? ' De deelnemer heeft een overdracht klaargezet.' : ''}` }));
@@ -356,6 +388,48 @@ function editPanel(x) {
       onclick: () => act(() => rpc('host_claim_link', { p_pin: pin, p_id: x.id })) }));
   }
   return el('div', { class: 'su-edit' }, ...kids);
+}
+// Andere plek in de rij of op de wachtlijst, met vooraf wat dat voor anderen betekent
+function moveBox(x) {
+  const list = liveList();
+  const i = list.findIndex((y) => y.id === x.id);
+  const prevId = i > 0 ? String(list[i - 1].id) : '';
+  if (edit.after === undefined) edit.after = prevId;
+  const note = el('p', { class: 'muted', role: 'status' });
+  const btn = el('button', { class: 'btn ghost', type: 'button', text: 'Verplaats', onclick: async () => {
+    const err = await act(() => rpc('host_move_signup', { p_pin: pin, p_id: x.id, p_after: edit.after === '' ? null : Number(edit.after) }), 'Verplaatst');
+    if (!err) edit.after = undefined;
+  } });
+  const show = () => {
+    const same = edit.after === prevId || (edit.after === '' && i === list.length - 1);
+    note.textContent = same ? 'Staat al op deze plek.' : placeText(list, x, edit.after);
+    btn.disabled = same;
+  };
+  const sel = el('select', { 'aria-label': 'Plek in de rij', onchange: (e) => { edit.after = e.target.value; show(); } },
+    el('option', { value: '', text: 'Achteraan' }),
+    ...list.filter((y) => y.id !== x.id).map((y) => el('option', { value: String(y.id), text: `Direct achter ${posLabel(y)}. ${y.full_name}` })));
+  sel.value = edit.after;
+  show();
+  return el('div', { class: 'su-move' }, el('b', { text: 'Plek in de rij' }), el('div', { class: 'su-name' }, sel, btn), note);
+}
+const posLabel = (y) => { const max = Number(S?.settings.max_spots || 29); return y.pos > max ? `w${y.pos - max}` : y.pos; };
+// Waar komt iemand terecht als hij direct achter afterId komt ('' = achteraan), en wie schuift er daardoor?
+function placeText(list, item, afterId) {
+  const max = Number(S?.settings.max_spots || 29);
+  const rest = list.filter((y) => y.id !== item.id);
+  const at = afterId === '' ? rest.length : rest.findIndex((y) => String(y.id) === afterId) + 1;
+  const next = [...rest.slice(0, at), item, ...rest.slice(at)];
+  const inBefore = new Set(list.slice(0, max).map((y) => y.id));
+  const inAfter = new Set(next.slice(0, max).map((y) => y.id));
+  const pos = at + 1;
+  const name = item.full_name || 'De nieuwe persoon';
+  const out = next.filter((y) => y.id !== item.id && inBefore.has(y.id) && !inAfter.has(y.id));
+  const got = next.filter((y) => y.id !== item.id && !inBefore.has(y.id) && inAfter.has(y.id));
+  const names = (arr) => arr.map((y) => `${y.full_name}${y.paid ? ' (heeft al betaald)' : ''}`).join(', ');
+  let t = pos > max ? `${name} komt op de wachtlijst (plek ${pos - max}).` : `${name} komt op plek ${pos}.`;
+  if (out.length) t += ` Daardoor schuift ${names(out)} naar de wachtlijst.`;
+  if (got.length) t += ` Daardoor krijgt ${got.map((y) => y.full_name).join(', ')} een plek (met de betaallink).`;
+  return t;
 }
 function linkBox(url, x) {
   const msg = `Hoi ${x.full_name.split(' ')[0]}, je ticket voor Winterberg staat klaar. Open deze link op je telefoon:`;
@@ -377,21 +451,14 @@ function fillAfter() {
   const keep = ui.addAfter.value;
   const max = Number(S?.settings.max_spots || 29);
   ui.addAfter.replaceChildren(el('option', { value: '', text: 'Achteraan' }),
-    ...liveList().map((x) => el('option', { value: String(x.id), text: `Direct achter ${x.pos > max ? `w${x.pos - max}` : x.pos}. ${x.full_name}` })));
+    ...liveList().map((x) => el('option', { value: String(x.id), text: `Direct achter ${posLabel(x)}. ${x.full_name}` })));
   if ([...ui.addAfter.options].some((o) => o.value === keep)) ui.addAfter.value = keep;
 }
 // Laat vooraf zien waar de nieuwe persoon komt en wie er eventueel naar de wachtlijst schuift
 function addPreview() {
   if (!S || ui.addForm.hidden) return;
-  const max = Number(S.settings.max_spots || 29);
-  const list = liveList();
-  const after = ui.addAfter.value ? list.find((x) => String(x.id) === ui.addAfter.value) : null;
-  const pos = after ? after.pos + 1 : list.length + 1;
-  const name = ui.addName.value.trim() || 'De nieuwe persoon';
-  let t = pos > max ? `${name} komt op de wachtlijst (plek ${pos - max}).` : `${name} komt op plek ${pos}.`;
-  const out = pos <= max && list.length >= max ? list.find((x) => x.pos === max) : null;
-  if (out) t += ` Daardoor schuift ${out.full_name}${out.paid ? ', die al betaald heeft,' : ''} naar de wachtlijst. Wil je dat niet, verhoog dan eerst het aantal plekken.`;
-  ui.addNote.textContent = t;
+  const t = placeText(liveList(), { id: 'nieuw', full_name: ui.addName.value.trim() }, ui.addAfter.value);
+  ui.addNote.textContent = t.includes('naar de wachtlijst.') ? `${t} Wil je dat niet, verhoog dan eerst het aantal plekken.` : t;
 }
 async function addSignup(e) {
   e.preventDefault();
