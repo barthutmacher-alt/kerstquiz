@@ -78,6 +78,22 @@ function build() {
 
   const fld = (id, label, input) => el('div', { class: 'field' }, el('label', { for: id, text: label }), input);
 
+  // Iemand toevoegen, bijvoorbeeld wie via een Tikkie buiten het systeem om heeft betaald
+  ui.addName = el('input', { id: 'an', maxlength: 60, autocomplete: 'off', placeholder: 'Voor- en achternaam', oninput: addPreview });
+  ui.addSki = el('select', { id: 'as' },
+    el('option', { value: '', text: 'Weet nog niet' }), el('option', { value: 'true', text: 'Gaat skiën' }), el('option', { value: 'false', text: 'Gaat niet skiën' }));
+  ui.addAfter = el('select', { id: 'aa', onchange: addPreview });
+  ui.addPaid = el('input', { type: 'checkbox', id: 'apd', checked: true, onchange: addPreview });
+  ui.addNote = el('p', { class: 'muted', role: 'status' });
+  ui.addBtn = el('button', { class: 'btn ghost', type: 'button', text: 'Iemand toevoegen', onclick: () => toggleAdd(true) });
+  ui.addForm = el('form', { class: 'su-add', hidden: true, onsubmit: addSignup },
+    fld('an', 'Naam', ui.addName), fld('aa', 'Plek in de rij', ui.addAfter), fld('as', 'Skiën', ui.addSki),
+    el('label', { class: 'switch', for: 'apd' }, ui.addPaid, 'Heeft al betaald (bijv. via een Tikkie)'),
+    ui.addNote,
+    el('div', { class: 'row2' },
+      el('button', { class: 'btn', type: 'submit', text: 'Toevoegen' }),
+      el('button', { class: 'btn ghost', type: 'button', text: 'Annuleren', onclick: () => toggleAdd(false) })));
+
   // Meekijken: het grote scherm en een deelnemerstelefoon, verkleind (alleen kijken, niet aantikken)
   ui.previewBox = el('input', { type: 'checkbox', id: 'pv', checked: showPreview(), onchange: (e) => { store('wb.preview', e.target.checked ? '1' : '0'); placePreviews(); } });
   ui.previews = el('aside', { class: 'previews', 'aria-label': 'Voorbeeld van de schermen' },
@@ -96,7 +112,8 @@ function build() {
       el('label', { class: 'switch', for: 'auto' }, ui.autoBox, 'Antwoord automatisch tonen als de tijd om is of iedereen heeft geantwoord'),
       ui.status),
     el('details', {}, ui.signupSum, el('div', { style: 'display:grid;gap:10px' },
-      el('button', { class: 'btn ghost', type: 'button', onclick: copyList, text: 'Kopieer deelnemerslijst' }), ui.signups)),
+      el('div', { class: 'row2' }, ui.addBtn, el('button', { class: 'btn ghost', type: 'button', onclick: copyList, text: 'Kopieer lijst' })),
+      ui.addForm, ui.signups)),
     el('details', {}, el('summary', { text: 'Links en aantal plekken' }),
       el('form', { style: 'display:grid;gap:12px', onsubmit: saveSettings },
         fld('pay', 'Betaallink', ui.pay), fld('wa', 'WhatsApp-groep', ui.wa), fld('wbw', 'WieBetaaltWat', ui.wbw),
@@ -264,7 +281,12 @@ function update() {
   const listsKey = JSON.stringify([s.signup_list.map((x) => ({ ...x, pay_left: x.pay_left == null })), s.guess_list,
     s.player_list.map((p) => [p.id, p.removed, p.score])]);
   const clock = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
-  const state = (x) => x.removed ? 'verwijderd' : x.is_host ? (x.paid ? 'organisator, Ich bin dabei!' : 'organisator, komt zo binnen')
+  const extra = (x) => [x.manual ? 'handmatig toegevoegd' : '', !x.is_host && !x.phone ? 'nog niet op een telefoon' : '',
+    x.claim_code ? (x.claim_by === 'self' ? 'overdracht klaargezet door deelnemer' : 'link voor de telefoon klaargezet') : ''].filter(Boolean).join(' · ');
+  const state = (x) => x.removed
+    ? (x.cancelled ? `zelf afgemeld${x.paid ? '; had betaald: aanbetaling terug als iemand de plek overneemt' : ''}` : 'verwijderd')
+    : [baseState(x), extra(x)].filter(Boolean).join(' · ');
+  const baseState = (x) => x.is_host ? (x.paid ? 'organisator, Ich bin dabei!' : 'organisator, komt zo binnen')
     : x.paid ? (x.paid_self ? 'Ich bin dabei! (zelf gemeld)' : 'Ich bin dabei!')
     : x.pos == null ? 'komt zo binnen'
     : x.pos > max ? (x.moved ? 'wachtlijst (tijd was om)' : 'wachtlijst')
@@ -272,15 +294,24 @@ function update() {
   if (listsKey !== lastLists) {
     lastLists = listsKey;
     ui.signupSum.textContent = `Inschrijvingen (${taken}${taken > max ? `, waarvan ${taken - max} wachtlijst` : ''}, ${paidN} betaald)`;
-    ui.signups.replaceChildren(...(s.signup_list.length ? s.signup_list.map((x) => el('div', { class: `item su${x.removed ? ' off' : ''}${x.pos > max ? ' wait' : ''}${x.pay_started && !x.paid ? ' busy' : ''}` },
+    if (edit && !s.signup_list.some((x) => x.id === edit.id && !x.removed)) edit = null;
+    const focused = document.activeElement?.hasAttribute?.('data-edit');
+    ui.signups.replaceChildren(...(s.signup_list.length ? s.signup_list.flatMap((x) => [el('div', { class: `item su${x.removed ? ' off' : ''}${x.pos > max ? ' wait' : ''}${x.pay_started && !x.paid ? ' busy' : ''}` },
       el('span', { class: 'pos', text: x.removed ? '–' : x.pos > max ? `w${x.pos - max}` : x.pos }),
-      el('span', { class: 'grow' }, x.full_name, el('small', { 'data-sid': x.id, text: state(x) })),
+      el('span', { class: 'grow' }, x.full_name,
+        x.prev_names?.length ? el('span', { class: 'was', text: ` (was ${x.prev_names[x.prev_names.length - 1]})` }) : null,
+        el('small', { 'data-sid': x.id, text: state(x) })),
+      x.removed ? null : el('button', { type: 'button', onclick: () => toggleEdit(x), text: edit?.id === x.id ? 'Sluit' : 'Wijzig' }),
       x.removed ? null : x.paid
         ? confirmBtn('Betaald ✓', 'Zet op niet betaald?', () => setPaid(x), 'paid')
         : el('button', { type: 'button', onclick: () => setPaid(x), text: 'Markeer betaald' }),
       x.removed ? el('button', { type: 'button', onclick: () => setSignup(x), text: 'Zet terug' })
-        : confirmBtn('Verwijder', 'Zeker? Wachtlijst schuift door', () => setSignup(x), 'del')))
+        : confirmBtn('Verwijder', 'Zeker? Wachtlijst schuift door', () => setSignup(x), 'del')),
+      edit?.id === x.id ? editPanel(x) : null].filter(Boolean))
       : [el('p', { class: 'muted', text: 'Nog niemand ingeschreven.' })]));
+    if (focused) { const n = ui.signups.querySelector('[data-edit]'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }
+    if (edit?.scroll) { edit.scroll = false; ui.signups.querySelector('.su-edit')?.scrollIntoView({ block: 'nearest' }); }
+    if (!ui.addForm.hidden) { fillAfter(); addPreview(); }
     const gl = s.guess_list || [];
     ui.guessSum.textContent = `Connectie-gokken (${gl.length}${gl.length ? `, ${gl.filter((g) => g.correct).length} goed` : ''})`;
     ui.guesses.replaceChildren(...(gl.length ? gl.map((g) => el('div', { class: `item${g.correct ? ' ok' : ''}` },
@@ -297,6 +328,80 @@ function update() {
     const n = ui.signups.querySelector(`[data-sid="${x.id}"]`);
     if (n) n.textContent = state(x);
   }
+}
+
+/* ---------- inschrijvingen corrigeren ---------- */
+let edit = null;   // { id, value }: open bewerkpaneel bij één inschrijving
+const ticketUrl = (code) => new URL(`./?ticket=${code}`, location.href).href;
+function toggleEdit(x) {
+  edit = edit?.id === x.id ? null : { id: x.id, value: null, scroll: true };
+  lastLists = '';
+  update();
+}
+function editPanel(x) {
+  const inp = el('input', { 'data-edit': '', maxlength: 60, value: edit.value ?? x.full_name, 'aria-label': 'Voor- en achternaam',
+    oninput: (e) => { edit.value = e.target.value; } });
+  const kids = [el('form', { class: 'su-name', onsubmit: async (e) => {
+    e.preventDefault();
+    const err = await act(() => rpc('host_rename_signup', { p_pin: pin, p_id: x.id, p_full_name: inp.value }), 'Naam opgeslagen');
+    if (!err) edit.value = null;
+  } }, inp, el('button', { class: 'btn', type: 'submit', text: 'Opslaan' }))];
+  if (x.prev_names?.length) kids.push(el('p', { class: 'muted', text: `Eerdere namen: ${x.prev_names.join(', ')}` }));
+  if (!x.is_host) {
+    kids.push(el('p', { class: 'muted', text: `${x.phone ? 'Staat op een telefoon.' : 'Staat nog niet op een telefoon.'}${
+      x.claim_by === 'self' ? ' De deelnemer heeft een overdracht klaargezet.' : ''}` }));
+    if (x.claim_code) kids.push(linkBox(ticketUrl(x.claim_code), x));
+    else kids.push(el('button', { class: 'btn ghost', type: 'button',
+      text: x.phone ? 'Link om het ticket naar een andere telefoon te zetten' : 'Maak een link voor de telefoon',
+      onclick: () => act(() => rpc('host_claim_link', { p_pin: pin, p_id: x.id })) }));
+  }
+  return el('div', { class: 'su-edit' }, ...kids);
+}
+function linkBox(url, x) {
+  const msg = `Hoi ${x.full_name.split(' ')[0]}, je ticket voor Winterberg staat klaar. Open deze link op je telefoon:`;
+  return el('div', { class: 'su-link' },
+    el('input', { readonly: true, value: url, 'aria-label': 'Link voor de telefoon', onfocus: (e) => e.target.select() }),
+    el('div', { class: 'row2' },
+      el('button', { class: 'btn ghost', type: 'button', text: 'Kopieer link', onclick: async () => {
+        try { await navigator.clipboard.writeText(url); ui.status.textContent = 'Link gekopieerd'; } catch { ui.status.textContent = url; }
+      } }),
+      el('a', { class: 'btn ghost', href: `https://wa.me/?text=${encodeURIComponent(`${msg} ${url}`)}`, target: '_blank', rel: 'noopener', text: 'Via WhatsApp' })));
+}
+const liveList = () => (S?.signup_list || []).filter((x) => !x.removed && x.pos != null);
+function toggleAdd(on) {
+  ui.addForm.hidden = !on;
+  ui.addBtn.hidden = on;
+  if (on) { fillAfter(); addPreview(); setTimeout(() => ui.addName.focus(), 50); } else ui.addName.value = '';
+}
+function fillAfter() {
+  const keep = ui.addAfter.value;
+  const max = Number(S?.settings.max_spots || 29);
+  ui.addAfter.replaceChildren(el('option', { value: '', text: 'Achteraan' }),
+    ...liveList().map((x) => el('option', { value: String(x.id), text: `Direct achter ${x.pos > max ? `w${x.pos - max}` : x.pos}. ${x.full_name}` })));
+  if ([...ui.addAfter.options].some((o) => o.value === keep)) ui.addAfter.value = keep;
+}
+// Laat vooraf zien waar de nieuwe persoon komt en wie er eventueel naar de wachtlijst schuift
+function addPreview() {
+  if (!S || ui.addForm.hidden) return;
+  const max = Number(S.settings.max_spots || 29);
+  const list = liveList();
+  const after = ui.addAfter.value ? list.find((x) => String(x.id) === ui.addAfter.value) : null;
+  const pos = after ? after.pos + 1 : list.length + 1;
+  const name = ui.addName.value.trim() || 'De nieuwe persoon';
+  let t = pos > max ? `${name} komt op de wachtlijst (plek ${pos - max}).` : `${name} komt op plek ${pos}.`;
+  const out = pos <= max && list.length >= max ? list.find((x) => x.pos === max) : null;
+  if (out) t += ` Daardoor schuift ${out.full_name}${out.paid ? ', die al betaald heeft,' : ''} naar de wachtlijst. Wil je dat niet, verhoog dan eerst het aantal plekken.`;
+  ui.addNote.textContent = t;
+}
+async function addSignup(e) {
+  e.preventDefault();
+  const v = ui.addSki.value;
+  let res = null;
+  const err = await act(async () => {
+    res = await rpc('host_add_signup', { p_pin: pin, p_full_name: ui.addName.value, p_skier: v === '' ? null : v === 'true',
+      p_paid: ui.addPaid.checked, p_after: ui.addAfter.value ? Number(ui.addAfter.value) : null });
+  }, 'Toegevoegd. Maak hieronder een link om het ticket op de telefoon te zetten.');
+  if (!err && res) { toggleAdd(false); edit = { id: res.id, value: null, scroll: true }; lastLists = ''; }
 }
 
 /* ---------- acties ---------- */

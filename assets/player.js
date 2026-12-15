@@ -16,6 +16,15 @@ let payNote = false;       // "betalen lukte nog niet" net aangetikt
 let raf = 0;
 let holdTimer = 0;
 let hideScore = false;      // score even verbergen zolang de telefoon op het scherm wacht         // telefoon wacht even op het grote scherm (podium, connectie)
+let leave = false;          // paneel 'Kan je toch niet mee?' staat open
+// ?ticket=CODE: ticket dat Bart klaarzette, of dat een collega aan je overdraagt
+let claim = (() => {
+  const c = new URLSearchParams(location.search).get('ticket');
+  return c && !PREVIEW ? { code: c.trim(), info: null } : null;
+})();
+if (claim) rpc('ticket_info', { p_code: claim.code })
+  .then((i) => { claim.info = i; }, () => { claim.info = { ok: false }; })
+  .finally(() => { viewKey = ''; render(); });
 
 const loop = stateLoop({
   fetch: () => rpc('get_state', { p_token: PREVIEW ? null : token || null }),
@@ -83,7 +92,7 @@ function keyFor(s) {
   }
   if (k === 'signup') {
     const su = s.me.signup;
-    return `s:${su ? su.status + su.pos + (su.paid ? 'p' : '') + (su.paid_self ? 'z' : '') + (su.pay_started ? 'b' : '') + (su.notice || '') + (su.pay_left == null ? '' : 't') : 'no'}:${s.spots.taken >= s.spots.max ? 'full' : 'open'}:${JSON.stringify(s.me.links || null)}:${payNote ? 'n' : ''}`;
+    return `s:${su ? su.status + su.pos + (su.paid ? 'p' : '') + (su.paid_self ? 'z' : '') + (su.pay_started ? 'b' : '') + (su.notice || '') + (su.pay_left == null ? '' : 't') + (su.transfer_code || '') + su.full_name : `no${s.me.handed_to || ''}`}:${s.spots.taken >= s.spots.max ? 'full' : 'open'}:${s.spots.waiting ? 'w' : ''}:${JSON.stringify(s.me.links || null)}:${payNote ? 'n' : ''}:${leave ? 'l' : ''}`;
   }
   if (k === 'connection_reveal') return `cr:${s.step}:${JSON.stringify(s.me.conn || null)}`;
   return `${k}:${s.step}`;
@@ -95,6 +104,11 @@ function render() {
     // speler bestaat niet meer (verwijderd of quiz opnieuw gestart)
     token = store('wb.token', null);
     goneNote = true;
+  }
+  if (claim) {
+    const k = `claim:${claim.info ? claim.info.ok : 'load'}:${S?.me?.signup ? S.me.signup.full_name : ''}`;
+    if (k !== viewKey) { viewKey = k; drawClaim(); }
+    return;
   }
   const key = keyFor(S);
   if (key !== viewKey) {
@@ -576,10 +590,12 @@ function drawSignup(s) {
     termsBox(),
     btn);
 
+  leave = false;
   const kids = [
+    s.me?.handed_to ? el('p', { class: 'note', role: 'status', text: `Je ticket is overgedragen aan ${s.me.handed_to}. Wil je toch weer mee? Schrijf je hieronder opnieuw in.` }) : null,
     el('div', { class: 'sticker tape open-now', role: 'status', text: 'Inschrijving geopend!' }),
     el('div', { class: 'poster-wrap' }, posterBits(s.announce), depositSticker(s.announce)),
-    spotsBox(s)];
+    spotsBox(s)].filter(Boolean);
   kids.push(form);
   if (token) screen(s, ...kids);
   else app.replaceChildren(el('main', { class: 'ph-main' }, ...kids));
@@ -650,8 +666,133 @@ function drawPass(s, su) {
     if (su.notice === 'moved') kids.push(el('p', { class: 'note warn', role: 'status', text: `Je ${s.spots.minutes || 3} minuten waren om, dus je bent achteraan aangesloten. Je staat nu op plek ${su.wait_pos} van de wachtlijst. Toch al betaald? Laat het Bart even weten.` }));
     kids.push(el('p', { text: `${su.notice === 'moved' ? '' : `Je bent nummer ${su.wait_pos} op de wachtlijst. `}Betaalt iemand niet op tijd of valt iemand af, dan schuif je automatisch door. Dan verschijnt hier de betaallink en heb je ${s.spots.minutes || 3} minuten om te betalen.` }));
   }
+  kids.push(leaveBox(s, su));
   kids.push(spotsBox(s));
   screen(s, ...kids);
+}
+
+/* ---------- kan je toch niet mee? ---------- */
+const ticketUrl = (code) => new URL(`./?ticket=${code}`, location.href).href;
+function twoTap(label, armed, fn, cls = 'btn ghost') {
+  let t = 0;
+  const b = el('button', { class: cls, type: 'button', text: label, onclick: async () => {
+    if (!b.classList.contains('armed')) {
+      b.classList.add('armed'); b.textContent = armed;
+      t = setTimeout(() => { b.classList.remove('armed'); b.textContent = label; }, 4000);
+      return;
+    }
+    clearTimeout(t);
+    b.disabled = true;
+    await fn();
+    b.disabled = false;
+  } });
+  return b;
+}
+function leaveBox(s, su) {
+  const deposit = s.announce?.deposit || 'de aanbetaling';
+  if (su.transfer_code) {
+    const url = ticketUrl(su.transfer_code);
+    const msg = `Hoi! Ik kan helaas niet mee naar Winterberg. Wil jij mijn ticket overnemen? Open deze link, dan neem je mijn plek en de aanbetaling (${deposit}) over:`;
+    return el('section', { class: 'paycheck leave' },
+      el('h2', { text: 'Je ticket ligt klaar' }),
+      el('p', { text: 'Stuur deze link naar de collega die je plek overneemt. Zodra die het ticket aanneemt, verdwijnt het van deze telefoon.' }),
+      el('p', { class: 'small', text: `Je collega neemt je plek en je betaalde aanbetaling over. Regel die ${deposit} even samen.` }),
+      el('a', { class: 'btn', href: `https://wa.me/?text=${encodeURIComponent(`${msg} ${url}`)}`, target: '_blank', rel: 'noopener' }, 'Stuur via WhatsApp'),
+      el('button', { class: 'btn ghost', type: 'button', onclick: () => copy(url) }, 'Kopieer de link'),
+      el('button', { class: 'linkish', type: 'button', onclick: () => transfer(false), text: 'Toch zelf mee? Trek de link in' }));
+  }
+  if (!leave) {
+    return el('button', { class: 'linkish', type: 'button', onclick: () => { leave = true; viewKey = ''; render(); }, text: 'Kan je toch niet mee?' });
+  }
+  const waiting = s.spots?.waiting || 0;
+  const kids = [el('h2', { text: 'Kan je toch niet mee?' })];
+  if (!su.paid) {
+    kids.push(el('p', { text: su.status === 'in'
+      ? `Meld je af, dan komt je plek vrij${waiting ? ' en schuift de eerste van de wachtlijst door' : ''}.`
+      : 'Meld je af, dan haal je je naam van de wachtlijst.' }),
+      twoTap('Meld me af', 'Tik nogmaals om je af te melden', cancel));
+  } else if (waiting) {
+    kids.push(el('p', { text: `Er staan collega's op de wachtlijst; die gaan voor. Meld je je af, dan gaat je plek naar de eerste wachtende. Neemt die je plek over en betaalt die, dan krijg je ${deposit} terug van Bart.` }),
+      twoTap('Meld me af', 'Tik nogmaals om je af te melden', cancel));
+  } else {
+    kids.push(el('p', { text: `Er staat niemand op de wachtlijst. Geef je ticket aan een collega: die neemt je plek en je aanbetaling over (regel de ${deposit} samen).` }),
+      el('button', { class: 'btn', type: 'button', onclick: () => transfer(true) }, 'Geef mijn ticket aan een collega'),
+      el('p', { class: 'small', text: 'Lukt dat niet? Je kunt je ook zonder opvolger afmelden; dan gelden de voorwaarden hieronder.' }),
+      twoTap('Afmelden zonder opvolger', 'Tik nogmaals om je af te melden', cancel));
+  }
+  kids.push(el('button', { class: 'linkish', type: 'button', onclick: () => { leave = false; viewKey = ''; render(); }, text: 'Toch wel, ik ga mee' }));
+  return el('section', { class: 'paycheck leave' }, ...kids);
+}
+async function copy(url) {
+  try { await navigator.clipboard.writeText(url); toast('Link gekopieerd'); } catch { toast(url); }
+}
+async function transfer(start) {
+  try { await rpc('start_transfer', { p_token: token, p_start: start }); leave = false; } catch (err) { toast(err.message); }
+  viewKey = '';
+  loop.refresh();
+}
+async function cancel() {
+  try { await rpc('cancel_signup', { p_token: token }); leave = false; toast('Je bent afgemeld'); } catch (err) { toast(err.message); }
+  viewKey = '';
+  loop.refresh();
+}
+
+/* ---------- ticket via een link ---------- */
+function drawClaim() {
+  const i = claim.info;
+  const done = () => { history.replaceState(null, '', location.pathname); claim = null; viewKey = ''; render(); };
+  const page = (...kids) => app.replaceChildren(el('main', { class: 'ph-main' },
+    el('div', { class: 'ph-hero' }, el('h1', { text: 'Skipas' }), stripes()), ...kids));
+  if (!i) return page(center(el('p', { text: 'Ticket ophalen…' })));
+  if (!i.ok) {
+    return page(el('h2', { class: 'ph-title', text: 'Deze link werkt niet meer' }),
+      el('p', { text: 'Het ticket is al overgenomen of de link is ingetrokken. Vraag degene die je de link stuurde.' }),
+      el('button', { class: 'btn ghost', type: 'button', onclick: done, text: 'Verder' }));
+  }
+  const self = i.by === 'self';
+  const mine = S?.me?.signup;
+  const card = el('section', { class: 'pass claim' }, stripes(), el('div', { class: 'pass-body' },
+    el('p', { class: 'small', text: self ? 'Ticket van' : 'Ticket voor' }),
+    el('p', { class: 'pass-name', text: i.name }),
+    el('p', { class: 'small', text: i.paid ? 'Aanbetaling betaald' : 'Aanbetaling nog niet betaald' })));
+  if (mine && mine.full_name !== i.name) {
+    return page(card, el('p', { class: 'note warn', text: `Op deze telefoon staat al een ticket (${mine.full_name}). Open de link op de telefoon van degene die het ticket krijgt.` }),
+      el('button', { class: 'btn ghost', type: 'button', onclick: done, text: 'Naar mijn skipas' }));
+  }
+  if (self && i.blocked) {
+    return page(card, el('p', { class: 'note warn', text: `Er staan inmiddels collega's op de wachtlijst; die gaan voor. Overdragen kan daarom niet meer. Laat ${i.name.split(' ')[0]} het even weten.` }),
+      el('button', { class: 'btn ghost', type: 'button', onclick: done, text: 'Verder' }));
+  }
+  const nameIn = self ? el('input', { id: 'cn', maxlength: 60, autocomplete: 'name', required: true, placeholder: 'Voor- en achternaam' }) : null;
+  const btn = el('button', { class: 'btn pink', type: 'submit', text: self ? 'Neem het ticket over' : 'Zet op deze telefoon' });
+  const form = el('form', { class: 'field', style: 'gap:14px', onsubmit: async (e) => {
+    e.preventDefault();
+    const name = self ? nameIn.value.trim() : i.name;
+    if (self && (name.length < 2 || !name.includes(' '))) { toast('Vul je voor- én achternaam in.'); return nameIn.focus(); }
+    btn.disabled = true;
+    try {
+      if (!token) {
+        const r = await rpc('join_game', { p_name: name.split(' ')[0].slice(0, 24) });
+        token = store('wb.token', r.token);
+      }
+      await rpc('claim_ticket', { p_token: token, p_code: claim.code, p_full_name: self ? name : null });
+      if (navigator.vibrate) navigator.vibrate([30, 60, 30]);
+      toast('Het ticket staat op je telefoon');
+      done();
+      loop.refresh();
+    } catch (err) {
+      toast(err.message);
+      btn.disabled = false;
+    }
+  } },
+    self ? el('div', { class: 'field' }, el('label', { for: 'cn', text: 'Vul je eigen voor- en achternaam in' }), nameIn) : null,
+    btn);
+  page(el('h2', { class: 'ph-title', text: self ? 'Je krijgt een ticket!' : 'Je ticket staat klaar' }),
+    el('p', { class: 'ph-lead', text: self
+      ? `${i.name} kan niet mee naar Winterberg en geeft het ticket aan jou. Je neemt de plek${i.paid ? ' en de betaalde aanbetaling' : ''} over; regel dat even samen.`
+      : 'Bart heeft je ingeschreven voor Winterberg. Zet je skipas op deze telefoon; daarna vind je hier alles voor het weekend.' }),
+    card, form);
+  if (self) setTimeout(() => nameIn.focus(), 200);
 }
 
 async function startPayment(start) {
