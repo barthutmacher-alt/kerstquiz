@@ -179,6 +179,7 @@ function stepName(st) {
   const nums = qNumbers();
   const n = nums[st.q_idx];
   switch (st.kind) {
+    case 'cover': return 'Wachtscherm (sneeuwpop)';
     case 'lobby': return 'Lobby: spelers doen mee';
     case 'video': return `Filmpje bij vraag ${n}`;
     case 'question': return n === 'oefen' ? 'Oefenvraag' : `Vraag ${n}`;
@@ -326,7 +327,7 @@ async function jump() {
 }
 async function reset(scope) {
   await act(() => rpc('host_reset', { p_pin: pin, p_scope: scope }),
-    scope === 'all' ? 'Alles gewist. De quiz staat weer in de lobby.' : 'Antwoorden gewist. De quiz staat weer in de lobby.');
+    scope === 'all' ? 'Alles gewist. De quiz staat weer op het wachtscherm.' : 'Antwoorden gewist. De quiz staat weer op het wachtscherm.');
 }
 async function act(fn, okMsg) {
   let err = null;

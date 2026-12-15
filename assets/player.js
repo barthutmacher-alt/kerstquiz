@@ -127,6 +127,9 @@ function draw() {
   const s = S;
   if (!token) return s?.kind === 'signup' ? drawSignup(s) : drawJoin(s);
   switch (s.kind) {
+    case 'cover': return screen(s, center(
+      el('h1', { class: 'ph-title', text: 'Fijne feestdagen!' }),
+      el('p', { class: 'ph-lead', text: 'Je doet mee. Kijk naar het grote scherm; zodra de quiz begint, zie je het hier vanzelf.' })));
     case 'lobby': return screen(s, center(
       el('h1', { class: 'ph-title', text: 'Je doet mee!' }),
       el('p', { class: 'ph-lead', text: 'Kijk naar het grote scherm, we beginnen zo.' }),

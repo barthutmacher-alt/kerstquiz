@@ -823,3 +823,48 @@ body[data-kind="lobby"] .sc-top { min-height: 10vw; }
 .enroll .slidecol { align-self: stretch; height: 100%; padding: 0 0 1.4vw; box-sizing: border-box; }   /* onderkant gelijk met het voorwaardenkader */
 .enroll .slides { height: 100%; display: block; }
 .enroll .slides .frame { aspect-ratio: auto; height: 100%; }
+
+/* ===== Wachtscherm: sneeuwpop met bril wijst de lichtletters aan, als bij een oogtest ===== */
+.cover { position: fixed; inset: 0; z-index: 2; pointer-events: none; }
+.cover .drift { position: absolute; left: -4vw; bottom: 0; width: 58vw; height: 17vh; }
+.cover .drift svg { width: 100%; height: 100%; display: block; }
+.cover .snowman { position: absolute; left: 7vw; bottom: 3.5vh; height: 70vh; aspect-ratio: 300 / 520; }
+.cover .snowman svg { width: 100%; height: 100%; display: block; overflow: visible; }
+
+/* de aanwijsstok: eigen laag, draait en schuift uit (alleen transform, dus licht voor de computer) */
+.cover .pointer { position: absolute; transform-origin: 0 50%; will-change: transform;
+  transform: rotate(var(--a0)) scaleX(var(--s0)); animation: point 15s ease-in-out infinite; }
+.cover .pointer svg { width: 100%; height: 100%; display: block; }
+@keyframes point {
+  0%, 3%    { transform: rotate(var(--a0)) scaleX(var(--s0)); }
+  9%, 26%   { transform: rotate(var(--a1)) scaleX(var(--s1)); }
+  32%, 51%  { transform: rotate(var(--a2)) scaleX(var(--s2)); }
+  57%, 78%  { transform: rotate(var(--a3)) scaleX(var(--s3)); }
+  85%, 100% { transform: rotate(var(--a0)) scaleX(var(--s0)); }
+}
+
+/* lichtletters, regel voor regel kleiner zoals op een oogkaart */
+.cover .signs { position: absolute; left: 40vw; right: 4vw; top: 14vh; display: grid; justify-items: center; gap: 3.4vh; }
+.cover .lrow { position: relative; opacity: .74; will-change: opacity, transform; }
+.cover .lrow svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.cover .lrow .glow { opacity: .6; }
+.cover .lrow.r1 { animation: hl1 15s ease-in-out infinite; }
+.cover .lrow.r2 { animation: hl2 15s ease-in-out infinite; }
+.cover .lrow.r3 { animation: hl3 15s ease-in-out infinite; }
+@keyframes hl1 { 0%, 6%, 29%, 100% { opacity: .74; transform: none; } 10%, 25% { opacity: 1; transform: scale(1.035); } }
+@keyframes hl2 { 0%, 29%, 54%, 100% { opacity: .74; transform: none; } 33%, 50% { opacity: 1; transform: scale(1.035); } }
+@keyframes hl3 { 0%, 54%, 81%, 100% { opacity: .74; transform: none; } 58%, 77% { opacity: 1; transform: scale(1.05); } }
+.cover .tw { animation: twk 2.7s ease-in-out infinite; }
+.cover .tw.t1 { animation-delay: -.9s; }
+.cover .tw.t2 { animation-delay: -1.8s; }
+@keyframes twk { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
+
+/* knipoog bij de kleinste regel */
+.cover .wink { transform-box: fill-box; transform-origin: center; animation: wink 15s linear infinite; }
+@keyframes wink { 0%, 66%, 70%, 100% { transform: scaleY(1); } 67.5%, 68.5% { transform: scaleY(.12); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .cover .pointer { animation: none; transform: rotate(var(--a1)) scaleX(var(--s1)); }
+  .cover .lrow, .cover .tw, .cover .wink { animation: none; opacity: 1; }
+}
+  

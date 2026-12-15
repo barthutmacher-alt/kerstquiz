@@ -2,13 +2,14 @@ import { configured, rpc, stateLoop, el, icon, fmt, stripes, timeLeft, setupMiss
 import { sound } from './sound.js';
 import { mountDecor, snowCanvas } from './decor.js';
 import { confettiShow } from './confetti.js';
+import { buildCover } from './cover.js';
 
 const app = document.getElementById('app');
 if (!configured) { setupMissing(app); throw new Error('config ontbreekt'); }
 
 const joinUrl = new URL('.', location.href).href;
 const joinShort = joinUrl.replace(/^https?:\/\//, '').replace(/\/$/, '');
-let S = null, viewKey = '', raf = 0, timers = [], lastTickSec = null, stopConfetti = null;
+let S = null, viewKey = '', raf = 0, timers = [], lastTickSec = null, stopConfetti = null, stopCover = null;
 
 mountDecor();
 // Geluid staat standaard aan; de browser laat het pas klinken na één klik of toets ergens op de pagina.
@@ -70,10 +71,11 @@ function render() {
     timers.forEach(clearTimeout); timers = [];
     cancelAnimationFrame(raf);
     if (stopConfetti) { stopConfetti(); stopConfetti = null; }
+    if (stopCover) { stopCover(); stopCover = null; }
     document.querySelector('.searchlights')?.remove();
     document.body.classList.toggle('kind-signup', S.kind === 'signup');
     document.body.dataset.kind = S.kind;
-    snowCanvas.density = S.kind === 'announce' || S.kind === 'signup' ? 220 : S.kind === 'podium' ? 120 : 70;
+    snowCanvas.density = S.kind === 'announce' || S.kind === 'signup' ? 220 : S.kind === 'podium' || S.kind === 'cover' ? 120 : 70;
     draw();
   } else update();
 }
@@ -89,6 +91,7 @@ function update() {
 function draw() {
   const s = S;
   switch (s.kind) {
+    case 'cover': return drawCover();
     case 'lobby': return drawLobby(s);
     case 'round_intro': return frame(el('div', { class: 'sc-fill intro' }, el('h1', { text: s.label }), stripes(), el('p', { text: s.sub || '' })));
     case 'video': return drawVideoIntro(s);
@@ -102,6 +105,14 @@ function draw() {
     case 'signup': return drawSignup(s);
     default: return frame(el('div', { class: 'sc-fill' }, el('h1', { text: 'Even geduld…' })));
   }
+}
+
+/* ---------- wachtscherm ---------- */
+function drawCover() {
+  const c = buildCover();
+  stopCover = c.stop;
+  app.classList.add('bare');
+  app.replaceChildren(c.el);
 }
 
 /* ---------- lobby ---------- */
